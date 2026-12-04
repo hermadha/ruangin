@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.log
+
+# Biner aplikasi native (sidecar). Tidak disimpan di git; unduh zapfast.exe dan taruh di sini.
+vendor/*/*.exe
+vendor/*/*.dll
+
+# Berkas rilis yang dihasilkan build
+latest.yml
+
+
+# Installer dan arsip hasil build di akar repo
+*.exe
+*.tgz
+*.msi
+
