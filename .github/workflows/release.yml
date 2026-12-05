@@ -1,0 +1,141 @@
+name: Rilis
+
+# Tag v* membangun Ruangin untuk Windows x64, menandatangani checksums.txt
+# dengan kunci pembaruan Ruangin, lalu menerbitkan rilis GitHub yang dibaca
+# updater bawaan (fastframe-update). Rilis juga membawa latest.yml untuk
+# Ruangin Electron 0.3.x lama, yang menunjuk ke rilis jembatan (BRIDGE_TAG).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-pc-windows-msvc
+  # Rilis jembatan Electron yang memindahkan pengguna 0.3.x ke Ruangin baru.
+  BRIDGE_TAG: v0.4.0
+
+jobs:
+  windows:
+    name: build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain; if ($LASTEXITCODE) { rustup toolchain install }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+      - name: Versi cocok dengan tag
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | python -c "import json,sys; print(json.load(sys.stdin)['packages'][0]['version'])")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Cargo.toml berversi $version, tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - name: Build
+        run: cargo build --locked --release --target $env:TARGET
+      - name: Zip portabel
+        shell: bash
+        run: |
+          name="ruangin-${GITHUB_REF_NAME}-${TARGET}"
+          mkdir -p "dist/$name"
+          cp "target/${TARGET}/release/ruangin.exe" "dist/$name/"
+          cp README.md LICENSE THIRD-PARTY-NOTICES.md packaging/ruangin-portable.txt "dist/$name/"
+          cd dist
+          7z a "$name.zip" "$name"
+          rm -rf "$name"
+      - name: Installer
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $numeric = ($version -split '-')[0]
+          & $iscc "/DVersion=$version" "/DNumericVersion=$numeric" /DArch=x86_64 `
+            "/DBinary=$PWD\target\$env:TARGET\release\ruangin.exe" "/DOutputDir=$PWD\dist" `
+            packaging\windows\ruangin.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: rilis GitHub
+    needs: [windows]
+    runs-on: ubuntu-latest
+    # Lingkungan release-signing menyimpan RUANGIN_UPDATE_SIGNING_KEY.
+    environment: release-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: ruby/setup-ruby@a0102e0972be65f351c307e2d64b9314a57c8073 # v1
+        with:
+          ruby-version: '4.0'
+      - name: Tandatangani manifest pembaruan
+        uses: crmne/native-packages/.github/actions/sign-release@25a4214d2f203357c84b069f39de7c17c0be6253 # v0.11.0
+        with:
+          directory: dist
+          public-key: assets/update-public-key.hex
+          key-env: RUANGIN_UPDATE_SIGNING_KEY
+        env:
+          RUANGIN_UPDATE_SIGNING_KEY: ${{ secrets.RUANGIN_UPDATE_SIGNING_KEY }}
+      - name: Periksa tanda tangan
+        run: |
+          test "$(stat -c %s dist/checksums.txt.sig)" = 64
+          grep -q -- "-setup.exe$" dist/checksums.txt
+          grep -q -- ".zip$" dist/checksums.txt
+          cat dist/checksums.txt
+      # Ruangin Electron 0.3.x memakai electron-updater, yang membaca
+      # latest.yml dari rilis terbaru dan menggabungkan url-nya dengan
+      # .../download/<tag rilis ini>/. Jalur "../BRIDGE_TAG/..." mengarah ke
+      # installer jembatan di rilisnya sendiri (URL absolut tidak bisa).
+      - name: latest.yml untuk Ruangin Electron lama
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download "$BRIDGE_TAG" -R "$GITHUB_REPOSITORY" -p latest.yml -O bridge.yml; then
+            sed -E "s#^(\s*-?\s*(url|path):\s*)([^./][^ ]*)\$#\1../${BRIDGE_TAG}/\3#" bridge.yml > dist/latest.yml
+            cat dist/latest.yml
+          else
+            echo "::warning::Rilis jembatan $BRIDGE_TAG belum ada: rilis ini tanpa latest.yml"
+          fi
+      - name: Catatan rilis
+        run: |
+          notes="packaging/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" release-notes.md
+          elif [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            echo "Build pra-rilis Ruangin ${GITHUB_REF_NAME}." > release-notes.md
+          else
+            echo "::error::Tulis $notes dan push sebelum memberi tag rilis stabil."
+            exit 1
+          fi
+      - name: Terbitkan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--title "Ruangin ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          else
+            flags+=(--latest)
+          fi
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${flags[@]}" dist/*

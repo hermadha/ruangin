@@ -1,54 +1,31 @@
-# Update signatures
+# Tanda tangan pembaruan
 
-ZapFast verifies `checksums.txt.sig`, a raw 64-byte Ed25519 signature over the
-exact bytes of `checksums.txt`, before parsing checksums or downloading a package.
-The trusted 32-byte public key is embedded from `assets/update-public-key.hex`
-as the `publisher_key` of ZapFast's configuration for
-[fastframe-update](https://github.com/crmne/fastframe/tree/main/crates/fastframe-update),
-which performs the verification.
-Missing, truncated, or invalid signatures fail closed. There is no unsigned
-fallback, runtime key override, or key fetched from the release being verified.
-Exact filenames bind each signed checksum to its version and platform.
+Ruangin memeriksa `checksums.txt.sig`, tanda tangan Ed25519 mentah 64 byte atas
+byte persis `checksums.txt`, sebelum membaca checksum atau mengunduh paket.
+Kunci publik 32 byte yang dipercaya ditanam dari `assets/update-public-key.hex`
+sebagai `publisher_key` konfigurasi Ruangin untuk
+[fastframe-update](https://github.com/crmne/fastframe/tree/main/crates/fastframe-update)
+(`src/updates.rs`). Tanda tangan yang hilang, terpotong, atau salah ditolak.
+Tidak ada jalan tanpa tanda tangan, dan Ruangin tidak pernah memercayai kunci
+ZapFast.
 
-The `release-signing` GitHub environment holds `ZAPFAST_UPDATE_SIGNING_KEY`
-(an Ed25519 PKCS#8 PEM private key). It is restricted to `v*` tags and requires
-maintainer approval. Only the final signing/publishing job uses it, never PR
-builds or compilation. Approve the candidate's exact commit and build results
-before allowing that job to run. Do not bypass the approval gate.
+Lingkungan GitHub `release-signing` menyimpan secret
+`RUANGIN_UPDATE_SIGNING_KEY` (kunci privat Ed25519 PKCS#8 PEM). Hanya job
+`publish` di `.github/workflows/release.yml`, yang berjalan untuk tag `v*`,
+memakainya. Aksi `sign-release` dari crmne/native-packages (dipin ke satu
+commit) membuat manifest, memeriksa bahwa secret cocok dengan kunci publik
+yang ditanam, menandatangani, lalu memverifikasi hasilnya, tanpa menulis
+kunci ke berkas.
 
-The pinned `native-packages` `sign-release` action generates the manifest,
-checks that the secret matches the embedded public key, checks the artifact
-hashes, signs the checksums, and verifies its output. The key is read in-process;
-no temporary private-key file is created. Never enable shell tracing in this
-step or print the signing secret. Signing and attestation machinery are shared;
-ZapFast still owns its key, approval environment and updater verification.
-See the [shared signing guide](https://github.com/crmne/native-packages/blob/dc0cb1586894ca0239c53fd02d4da8064712671c/docs/_guides/release-signing.md).
+## Menyimpan dan mengganti kunci
 
-Build jobs also publish GitHub artifact attestations. These identify the
-repository, workflow and commit that built each file; they do not replace the
-updater's publisher-signature check or prove the source is safe. Consumers can
-run `gh attestation verify FILE -R crmne/zapfast`. See
-[GitHub's attestation documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+Simpan cadangan kunci privat di luar repositori (pengelola kata sandi atau
+penyimpanan terenkripsi). GitHub tidak bisa mengembalikan secret yang sudah
+diunggah. Jangan pernah meng-commit kunci privat.
 
-## Key custody and rotation
+Klien yang terpasang hanya memercayai kunci di dalam binernya. Untuk mengganti
+kunci, terbitkan dulu versi yang ditandatangani kunci lama dan memercayai kunci
+baru (`additional_publisher_keys`), baru kemudian beralih.
 
-Keep a protected backup of the private key outside the checkout, and back it up
-in a password manager or encrypted storage. GitHub does not permit retrieving
-an uploaded secret. Never commit a private key, including a retired one.
-
-The current format trusts one key. Before planned rotation, implement and test
-a backward-compatible multi-key/signature transition. Ship an old-key-authorized
-bridge version that also trusts the new key, and retain old-key signatures while
-older clients migrate. Do not simply replace the secret: already-installed
-clients only trust the key embedded in their binary.
-
-If the key is lost or compromised, stop publishing automatic updates, revoke
-the environment secret, investigate the affected builds, and publish an
-independently verified manual installer with a new key. Old clients cannot
-safely discover a replacement trust root from unsigned release metadata.
-
-The initial signature-enforcing version must itself be obtained through a
-trusted installation. Older clients that only checked hashes do not gain
-signature protection until upgraded. This is separate from Apple notarization
-and Windows Authenticode. CI-held signing also remains dependent on GitHub and
-the protected workflow, unlike a genuinely offline signing authority.
+Bila kunci hilang atau bocor: hentikan rilis otomatis, cabut secret, periksa
+build yang terdampak, dan terbitkan installer manual dengan kunci baru.
