@@ -1493,7 +1493,7 @@ fn person_row(
     }
     if ui.is_rect_visible(rect) {
         if selected {
-            widgets::row_highlight(ui, &palette, rect, palette.surface_active);
+            selected_highlight(ui, &palette, rect);
         } else if response.hovered() {
             widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
         }
@@ -1526,6 +1526,23 @@ fn person_row(
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// The selected row's card. In Ruangin it leans toward the accent, as the
+/// rail's lit destination does, with an accent mark at its leading edge.
+fn selected_highlight(ui: &egui::Ui, palette: &Palette, rect: Rect) {
+    let plate = if palette.vibrant() {
+        palette.surface_active
+    } else {
+        super::rail::lit_plate(palette)
+    };
+    widgets::row_highlight(ui, palette, rect, plate);
+    let card = rect.shrink2(vec2(8.0, 2.0));
+    let mark = Rect::from_min_max(
+        pos2(card.left() + 3.0, card.top() + 18.0),
+        pos2(card.left() + 6.0, card.bottom() - 18.0),
+    );
+    ui.painter().rect_filled(mark, 1.5, palette.accent);
+}
+
 fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     let palette = app.palette;
     let title = app.chat_title(chat);
@@ -1556,7 +1573,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     });
     if ui.is_rect_visible(rect) {
         if selected {
-            widgets::row_highlight(ui, &palette, rect, palette.surface_active);
+            selected_highlight(ui, &palette, rect);
         } else if response.hovered() {
             widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
         }

@@ -1023,10 +1023,26 @@ pub fn search_field(
         (false, false) => palette.surface,
     };
     ui.painter().rect_filled(rect, height / 2.0, fill);
+    // Ruangin: a focused field is ringed in the accent, and so is its glass.
+    if has_focus {
+        ui.painter().rect_stroke(
+            rect,
+            height / 2.0,
+            Stroke::new(1.5, palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
     let icon_rect =
         Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
     Icon::Search
-        .image(palette.secondary, 16.0)
+        .image(
+            if has_focus {
+                palette.accent
+            } else {
+                palette.secondary
+            },
+            16.0,
+        )
         .paint_at(ui, icon_rect);
     let format = egui::TextFormat::simple(theme::regular(14.0), palette.text);
     // A capital, from its top to the baseline, centres on the icons, which
@@ -1168,14 +1184,14 @@ pub fn switch(ui: &mut Ui, palette: &Palette, on: &mut bool) -> egui::Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The author's website, linked from the credit line.
+/// ZapFast's author's website, linked from the credit line.
 pub const AUTHOR_URL: &str = "https://paolino.me";
 
-/// "Built with love by Carmine Paolino", with the name linking to
-/// [`AUTHOR_URL`]. Returns whether the name was clicked.
+/// "Based on ZapFast by Carmine Paolino", with the name linking to
+/// [`AUTHOR_URL`]: Ruangin is a fork of ZapFast and credits its author. Returns whether the name was clicked.
 pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> bool {
-    // Translators: {name} is replaced by the author's name, shown as a link.
-    let sentence = crate::i18n::gettext(locale, "Built with love by {name}");
+    // Translators: {name} is replaced by ZapFast's author's name, shown as a link.
+    let sentence = crate::i18n::gettext(locale, "Based on ZapFast by {name}");
     let (before, after) = sentence.split_once("{name}").unwrap_or((&sentence, ""));
     let mut clicked = false;
     ui.horizontal_wrapped(|ui| {
@@ -1472,7 +1488,7 @@ pub enum Side {
 }
 
 /// Corner radius of a message bubble.
-pub const BUBBLE_RADIUS: u8 = 10;
+pub const BUBBLE_RADIUS: u8 = 14;
 /// How far a bubble's tail reaches out from its side, and down from its top.
 pub const TAIL_WIDTH: f32 = 8.0;
 const TAIL_HEIGHT: f32 = 11.0;
@@ -2007,8 +2023,9 @@ pub fn dotted_chip(
     count: usize,
     selected: bool,
 ) -> egui::Response {
+    // Ruangin: the selected chip is a solid accent pill with on-accent text.
     let color = if selected {
-        palette.accent
+        palette.on_accent
     } else {
         palette.secondary
     };
@@ -2026,8 +2043,12 @@ pub fn dotted_chip(
     if ui.is_rect_visible(rect) {
         let radius = rect.height() / 2.0;
         if selected {
-            ui.painter()
-                .rect_filled(rect, radius, palette.accent.gamma_multiply(0.18));
+            let fill = if response.hovered() {
+                palette.accent_hover
+            } else {
+                palette.accent
+            };
+            ui.painter().rect_filled(rect, radius, fill);
         } else {
             let (hover, edge) = if palette.vibrant() {
                 (

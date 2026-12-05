@@ -20,6 +20,8 @@ pub const WIDTH: f32 = 52.0;
 /// Height of one destination at the top: the list header's title and
 /// search field sit level with Chats and Calls.
 const CELL: f32 = 48.0;
+/// Ruangin's mark at the top of the rail.
+const LOGO: f32 = 32.0;
 /// The lit square behind a destination's icon.
 const PLATE: f32 = 36.0;
 /// A destination's icon.
@@ -193,7 +195,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         .filter(|destination| destination.offered(app))
         .collect();
         let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        let minimum = 2.0 * CELL
+        // Ruangin's mark heads the rail, a cell of its own above Chats.
+        let minimum = 3.0 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -210,6 +213,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
+                let (cell, _) = ui.allocate_exact_size(vec2(width, CELL), Sense::hover());
+                theme::mark(ui, cell.center(), LOGO);
                 for destination in [Destination::Chats, Destination::Calls] {
                     destination_button(app, ui, &palette, destination, CELL);
                 }
@@ -253,6 +258,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     if hidden {
         widgets::paint_edge_beside(ui, &palette, rect);
     }
+}
+
+/// The plate under the open destination: the active surface washed with the
+/// accent, enough to read as Ruangin's colour and keep the accent icon on it
+/// visible.
+pub(crate) fn lit_plate(palette: &Palette) -> egui::Color32 {
+    palette.surface_active.lerp_to_gamma(palette.accent, 0.16)
 }
 
 /// The button that brings the hidden chat list back.
@@ -360,12 +372,16 @@ fn destination_button(
     });
     if ui.is_rect_visible(plate) {
         let hovered = response.hovered() || response.has_focus();
+        // Ruangin lights the open destination in its accent: a wash of it on
+        // the plate and the icon in it, as the chat list's filter chips are.
         if lit {
-            widgets::highlight_card(ui, palette, plate, palette.surface_active);
+            widgets::highlight_card(ui, palette, plate, lit_plate(palette));
         } else if hovered {
             widgets::highlight_card(ui, palette, plate, palette.surface_hover);
         }
-        let tint = if lit || hovered {
+        let tint = if lit {
+            palette.accent
+        } else if hovered {
             palette.text
         } else {
             palette.secondary

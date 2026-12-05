@@ -2051,7 +2051,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 let ready = !app.composer.trim().is_empty()
                     || !app.pending.is_empty()
                     || (unsent_voice.is_some() && app.editing.is_none());
-                let (fill, hover, icon) = if ready {
+                // Ruangin: the record button is as solid as the send button
+                // it turns into; only an empty edit has nothing to press.
+                let (fill, hover, icon) = if ready || app.editing.is_none() {
                     (palette.accent, palette.accent_hover, palette.on_accent)
                 } else {
                     (palette.surface, palette.surface_hover, palette.dim)
@@ -2065,7 +2067,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         button_width,
                         fill,
                         hover,
-                        palette.secondary,
+                        icon,
                         "Record a voice message",
                     )
                     .tab_stop(Stop::Send)

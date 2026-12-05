@@ -70,9 +70,7 @@ impl AppDirs {
             if let Some(old) = Self::of(PREVIOUS_ORG, name) {
                 self.adopt(&old)?;
             }
-            if let (Some(from), Some(to)) =
-                (eframe::storage_dir(name), eframe::storage_dir(NAME))
-            {
+            if let (Some(from), Some(to)) = (eframe::storage_dir(name), eframe::storage_dir(NAME)) {
                 adopt_directory(&from, &to)?;
             }
         }
@@ -552,7 +550,9 @@ mod tests {
         assert!(!ORG.eq_ignore_ascii_case("ruangin"));
         let dirs = AppDirs::of(ORG, NAME).unwrap();
         assert!(dirs.config.to_string_lossy().contains("ruangin"));
-        assert!(dirs.state.ends_with("ruangin") || dirs.state.to_string_lossy().contains("ruangin"));
+        assert!(
+            dirs.state.ends_with("ruangin") || dirs.state.to_string_lossy().contains("ruangin")
+        );
     }
 
     #[test]

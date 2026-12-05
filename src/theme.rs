@@ -105,32 +105,34 @@ pub enum BubbleStyle {
 }
 
 impl Palette {
+    /// Ruangin's dark theme: deep blue-greys with Ruangin's indigo accent.
+    /// Your own bubbles are the indigo with white text (see [`Palette::on_bubble`]).
     pub fn dark() -> Self {
         Self {
             dark: true,
-            window: Color32::from_rgb(0x0b, 0x14, 0x1a),
-            panel: Color32::from_rgb(0x11, 0x1b, 0x21),
-            surface: Color32::from_rgb(0x20, 0x2c, 0x33),
-            surface_hover: Color32::from_rgb(0x2a, 0x39, 0x42),
-            surface_active: Color32::from_rgb(0x35, 0x44, 0x4d),
-            outline: Color32::from_rgb(0x22, 0x2d, 0x34),
-            text: Color32::from_rgb(0xe9, 0xed, 0xef),
-            // Secondary and dim text reach WCAG AA (4.5:1) on the window,
-            // panel, surface, and menu colours.
-            secondary: Color32::from_rgb(0x97, 0xa5, 0xae),
-            dim: Color32::from_rgb(0x8a, 0x98, 0x9f),
-            accent: Color32::from_rgb(0x00, 0xa8, 0x84),
-            accent_hover: Color32::from_rgb(0x06, 0xcf, 0x9c),
-            on_accent: Color32::from_rgb(0x0b, 0x14, 0x1a),
-            danger: Color32::from_rgb(0xf1, 0x5c, 0x6d),
-            warning: Color32::from_rgb(0xff, 0xd2, 0x79),
-            overlay: Color32::from_rgb(0x23, 0x31, 0x38),
+            window: Color32::from_rgb(0x14, 0x16, 0x1a),
+            panel: Color32::from_rgb(0x1b, 0x1e, 0x24),
+            surface: Color32::from_rgb(0x24, 0x28, 0x30),
+            surface_hover: Color32::from_rgb(0x2c, 0x31, 0x3b),
+            surface_active: Color32::from_rgb(0x36, 0x3c, 0x49),
+            outline: Color32::from_rgb(0x2d, 0x32, 0x3b),
+            text: Color32::from_rgb(0xe8, 0xea, 0xee),
+            // Secondary and dim text reach WCAG AA (4.5:1) on the window, panel,
+            // surface and menu colours; the light accent carries dark labels.
+            secondary: Color32::from_rgb(0xa0, 0xa8, 0xb6),
+            dim: Color32::from_rgb(0x94, 0x9c, 0xab),
+            accent: Color32::from_rgb(0x7b, 0x88, 0xff),
+            accent_hover: Color32::from_rgb(0x96, 0xa0, 0xff),
+            on_accent: Color32::from_rgb(0x0d, 0x0f, 0x1a),
+            danger: Color32::from_rgb(0xef, 0x5b, 0x5b),
+            warning: Color32::from_rgb(0xff, 0xd2, 0x7a),
+            overlay: Color32::from_rgb(0x20, 0x24, 0x2c),
             shadow: Color32::from_black_alpha(140),
-            chat: Color32::from_rgb(0x0b, 0x14, 0x1a),
-            bubble_in: Color32::from_rgb(0x20, 0x2c, 0x33),
-            bubble_out: Color32::from_rgb(0x00, 0x5c, 0x4b),
-            link: Color32::from_rgb(0x53, 0xbd, 0xeb),
-            read: Color32::from_rgb(0x53, 0xbd, 0xeb),
+            chat: Color32::from_rgb(0x11, 0x13, 0x17),
+            bubble_in: Color32::from_rgb(0x24, 0x28, 0x30),
+            bubble_out: Color32::from_rgb(0x4a, 0x5b, 0xf0),
+            link: Color32::from_rgb(0x93, 0xa2, 0xff),
+            read: Color32::from_rgb(0x93, 0xa2, 0xff),
             bubbles: BubbleStyle::WhatsApp,
         }
     }
@@ -201,35 +203,34 @@ impl Palette {
         }
     }
 
+    /// Ruangin's light theme: cool greys and white, with the indigo accent and
+    /// white labels on it. Your own bubbles are the indigo with white text.
     pub fn light() -> Self {
         Self {
             dark: false,
-            window: Color32::from_rgb(0xf0, 0xf2, 0xf5),
+            window: Color32::from_rgb(0xf3, 0xf4, 0xf7),
             panel: Color32::from_rgb(0xff, 0xff, 0xff),
-            surface: Color32::from_rgb(0xf0, 0xf2, 0xf5),
-            surface_hover: Color32::from_rgb(0xe6, 0xe9, 0xec),
-            surface_active: Color32::from_rgb(0xd9, 0xdd, 0xe1),
-            outline: Color32::from_rgb(0xe9, 0xed, 0xef),
-            text: Color32::from_rgb(0x11, 0x1b, 0x21),
-            // Secondary and dim text reach WCAG AA (4.5:1) on the window,
-            // panel, surface, chat, and menu colours. The accent is the green
-            // WhatsApp uses in its light theme, readable as text on white and
-            // under white button labels.
-            secondary: Color32::from_rgb(0x51, 0x5f, 0x67),
-            dim: Color32::from_rgb(0x63, 0x6b, 0x72),
-            accent: Color32::from_rgb(0x00, 0x80, 0x69),
-            accent_hover: Color32::from_rgb(0x00, 0x6e, 0x5a),
+            surface: Color32::from_rgb(0xec, 0xee, 0xf3),
+            surface_hover: Color32::from_rgb(0xe3, 0xe6, 0xee),
+            surface_active: Color32::from_rgb(0xd6, 0xda, 0xe4),
+            outline: Color32::from_rgb(0xdd, 0xe0, 0xe8),
+            text: Color32::from_rgb(0x1c, 0x20, 0x30),
+            // Secondary and dim text reach WCAG AA (4.5:1) on the window, panel,
+            // surface, chat and menu colours, and white labels on the accent.
+            secondary: Color32::from_rgb(0x55, 0x5e, 0x72),
+            dim: Color32::from_rgb(0x5c, 0x65, 0x78),
+            accent: Color32::from_rgb(0x4a, 0x5b, 0xf0),
+            accent_hover: Color32::from_rgb(0x3a, 0x4a, 0xd8),
             on_accent: Color32::WHITE,
-            danger: Color32::from_rgb(0xea, 0x00, 0x38),
-            warning: Color32::from_rgb(0xa0, 0x6b, 0x00),
+            danger: Color32::from_rgb(0xd4, 0x2a, 0x37),
+            warning: Color32::from_rgb(0x94, 0x5c, 0x00),
             overlay: Color32::from_rgb(0xff, 0xff, 0xff),
             shadow: Color32::from_black_alpha(LIGHT_SHADOW_ALPHA),
-            chat: Color32::from_rgb(0xef, 0xea, 0xe2),
+            chat: Color32::from_rgb(0xee, 0xf0, 0xf6),
             bubble_in: Color32::from_rgb(0xff, 0xff, 0xff),
-            bubble_out: Color32::from_rgb(0xd9, 0xfd, 0xd3),
-            link: Color32::from_rgb(0x02, 0x7e, 0xb5),
-            // The lighter blue vanished on the green outgoing bubble.
-            read: Color32::from_rgb(0x02, 0x7e, 0xb5),
+            bubble_out: Color32::from_rgb(0x4a, 0x5b, 0xf0),
+            link: Color32::from_rgb(0x30, 0x43, 0xcf),
+            read: Color32::from_rgb(0x30, 0x43, 0xcf),
             bubbles: BubbleStyle::WhatsApp,
         }
     }
@@ -345,8 +346,12 @@ impl Palette {
         // Buttons and icons inside a bubble tint it with the accent, which in
         // Messages is the bubble's own blue: draw them white on your own.
         let own_messages = own && self.bubbles == BubbleStyle::Messages;
-        // Light Messages draws your own bubble saturated, with white on it.
-        if own_messages && !self.dark {
+        // Light Messages draws your own bubble saturated, with white on it, and
+        // so does any palette whose own bubble is too saturated for its text
+        // colour, such as Ruangin's indigo.
+        let white_on_own =
+            own && contrast(self.text, fill) < 4.5 && contrast(Color32::WHITE, fill) >= 4.5;
+        if (own_messages && !self.dark) || white_on_own {
             let soft = Color32::WHITE.lerp_to_gamma(fill, 0.2);
             return Self {
                 text: Color32::WHITE,
@@ -1073,19 +1078,19 @@ pub fn circle_button(
     }
 }
 
-/// Draws the app's mark as it ships: the lit disc and the ink bubble of
-/// `packaging/icons/zapfast.svg`, rendered once per pixel size.
+/// Draws the app's mark as it ships: the indigo tile and white doorway of
+/// `packaging/icons/ruangin.svg`, rendered once per pixel size.
 pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
     let ctx = ui.ctx();
     let pixels = (diameter * ctx.pixels_per_point()).round().max(1.0) as usize;
-    let id = egui::Id::new(("zapfast-mark", pixels));
+    let id = egui::Id::new(("ruangin-mark", pixels));
     let texture = match ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id)) {
         Some(texture) => texture,
         None => {
             let rgba = crate::util::app_icon_rgba(pixels);
             let image = egui::ColorImage::from_rgba_unmultiplied([pixels, pixels], &rgba);
             let texture = ctx.load_texture(
-                format!("zapfast-mark-{pixels}"),
+                format!("ruangin-mark-{pixels}"),
                 image,
                 egui::TextureOptions::LINEAR,
             );
@@ -1099,19 +1104,34 @@ pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
 }
 
 /// Draws the logo's shape in two flat colours, for the empty conversation's
-/// faint watermark.
+/// faint watermark: `packaging/icons/ruangin-small.svg`, a rounded tile with
+/// a doorway and its knob.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32, disc: Color32, glyph: Color32) {
-    ui.painter().circle_filled(center, diameter / 2.0, disc);
-    // Match `packaging/icons/zapfast-small.svg`: the bubble sits a little
-    // right of and above the centre, where its tail balances it.
-    let icon_size = diameter * 0.674;
-    let icon_rect = egui::Rect::from_center_size(
-        center + Vec2::new(diameter * 0.009, -diameter * 0.009),
-        Vec2::splat(icon_size),
-    );
-    Icon::MessageCircle
-        .image(glyph, icon_size)
-        .paint_at(ui, icon_rect);
+    let painter = ui.painter();
+    let unit = diameter / 124.0;
+    let tile = egui::Rect::from_center_size(center, Vec2::splat(diameter));
+    painter.rect_filled(tile, CornerRadius::same((30.0 * unit).round() as u8), disc);
+    // The SVG's coordinates, 0 to 128 with the tile's centre at 64.
+    let at = |x: f32, y: f32| center + Vec2::new((x - 64.0) * unit, (y - 64.0) * unit);
+    let stroke = Stroke::new(10.0 * unit, glyph);
+    // The doorway: up the left jamb, over a half-circle arch, down the right.
+    let mut door = vec![at(44.0, 104.0), at(44.0, 48.0)];
+    for step in 1..=16 {
+        let angle = std::f32::consts::PI * (1.0 - step as f32 / 16.0);
+        door.push(at(64.0 + 20.0 * angle.cos(), 48.0 - 20.0 * angle.sin()));
+    }
+    door.push(at(84.0, 104.0));
+    painter.add(egui::Shape::line(door, stroke));
+    painter.line_segment([at(34.0, 104.0), at(94.0, 104.0)], stroke);
+    for end in [
+        at(34.0, 104.0),
+        at(94.0, 104.0),
+        at(44.0, 104.0),
+        at(84.0, 104.0),
+    ] {
+        painter.circle_filled(end, stroke.width / 2.0, glyph);
+    }
+    painter.circle_filled(at(72.0, 78.0), 5.5 * unit, glyph);
 }
 
 /// A button's label on one line. egui lays right-to-left text out in logical

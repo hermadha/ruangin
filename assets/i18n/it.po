@@ -2503,8 +2503,8 @@ msgstr ""
 #. Translators: {name} is replaced by the author's name, shown as a link.
 #: src/ui/widgets.rs:1178
 #, rust-format
-msgid "Built with love by {name}"
-msgstr "Fatto con amore da {name}"
+msgid "Based on ZapFast by {name}"
+msgstr ""
 
 #: src/ui/message_info.rs:44
 msgid "This message is no longer available."

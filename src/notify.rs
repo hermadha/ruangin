@@ -462,11 +462,11 @@ fn deliver(
             App::new(notification_app_id(), "Ruangin")
                 .desktop_entry("ruangin")
                 .icon("ruangin")
-                // Ruangin's green, the theme's accent, behind the logo on
+                // Ruangin's indigo, the theme's accent, behind the logo on
                 // Windows toasts, so Windows 11's dark theme leaves it as drawn.
                 .logo(
                     include_bytes!("../packaging/macos/icon-1024.png"),
-                    [0x00, 0xa8, 0x84],
+                    [0x4a, 0x5b, 0xf0],
                 ),
         )
     }) {
