@@ -1,17 +1,23 @@
-node_modules/
-dist/
-*.log
+/target/
+**/target/
+.idea/
+.vscode/
+.claude/
+.direnv/
 
-# Biner aplikasi native (sidecar). Tidak disimpan di git; unduh zapfast.exe dan taruh di sini.
-vendor/*/*.exe
-vendor/*/*.dll
+/.cache/
 
-# Berkas rilis yang dihasilkan build
-latest.yml
+/dist/
 
+/packaging/flatpak/built/
+/packaging/flatpak/cargo-sources.json
+/packaging/flatpak/flatpak-cargo-generator.py
+/.flatpak-builder/
+/build-dir/
 
-# Installer dan arsip hasil build di akar repo
-*.exe
-*.tgz
-*.msi
-
+# Sisa Ruangin Electron (kode ada di branch legacy-electron)
+/node_modules/
+/vendor/
+/latest.yml
+/*.exe
+/*.tgz

@@ -1,107 +1,149 @@
-# Ruangin
+<p align="center">
+  <img src="docs/assets/images/logo.svg" alt="ZapFast logo" width="88" height="88">
+</p>
 
-Dua aplikasi pesan dalam satu jendela: **WhatsApp** lewat [ZapFast](https://github.com/crmne/zapfast)
-dan **Telegram Desktop**. Keduanya program desktop native yang jendelanya ditempelkan ke dalam
-jendela Ruangin — bukan tab browser, tanpa Chromium untuk isi chat.
+<h1 align="center">ZapFast</h1>
 
-Ruangin hanya cangkang: mengurus siklus hidup kedua aplikasi, unduhan, sesi, dan pintasan.
-WhatsApp dan Telegram bukan milik atau afiliasi Ruangin; semua merek milik pemiliknya.
+<p align="center"><strong>WhatsApp, native and fast.</strong><br>A lightweight WhatsApp app for Linux, macOS, and Windows.</p>
 
-## Fitur
+<p align="center">
+  <a href="https://zapfast.rocks/download/"><strong>Download</strong></a> ·
+  <a href="https://zapfast.rocks/getting-started/">Getting started</a> ·
+  <a href="https://zapfast.rocks/using-zapfast/">User guide</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-- **WhatsApp native (ZapFast).** Klien WhatsApp berbasis Rust/egui, tanpa mesin browser. Jendelanya ditempel ke area konten Ruangin (Win32 `SetParent`), jadi terasa satu aplikasi.
-- **Telegram native (Telegram Desktop).** Rilis portable resmi Telegram, dijalankan dengan `-workdir` di folder aplikasi supaya datanya mandiri.
-- **Dua-duanya jalan otomatis** saat Ruangin dibuka, jadi notifikasi WhatsApp dan Telegram sama-sama masuk; bisa dimatikan per aplikasi lewat dialog Performa.
-- **Unduh otomatis sekali.** Saat aplikasi pertama kali dibuka, Ruangin mengunduh ZapFast (±32 MB) dan Telegram (±87 MB) dari rilis resmi masing-masing, memeriksa SHA-256 ZapFast terhadap `checksums.txt` rilisnya, lalu menjalankannya. Progres tampil di panel aplikasi.
-- **ZapFast diperbarui sendiri.** 30 detik setelah Ruangin dibuka, lalu tiap 6 jam, rilis terbaru ZapFast
-  diperiksa di GitHub. Versi baru diunduh di latar belakang, diperiksa SHA-256-nya, dan dipasang saat
-  aplikasi itu tidak sedang berjalan — jadi pembaruan WhatsApp datang tanpa memasang ulang Ruangin, dan
-  sesi/login tidak tersentuh.
-- **Dua aplikasi, satu rail.** Klik ikon untuk berpindah; aplikasi yang tidak dipakai disembunyikan, bukan ditutup. Ikon yang sama memunculkan jendela yang sudah berjalan (single instance bawaan masing-masing aplikasi).
-- **Tidur hemat RAM.** Menidurkan aplikasi menutup prosesnya; login tetap tersimpan di disk dan aplikasi menyambung lagi saat dibuka.
-- **Tray, Jangan Ganggu, mode fokus, kunci PIN** (hash scrypt), dan palet perintah (Ctrl+K).
-- **Dua bahasa**: Bahasa Indonesia dan English, mengikuti bahasa Windows saat instalasi baru.
-- **Pintasan tetap jalan saat chat fokus.** Selama fokus ada di jendela WhatsApp/Telegram, pintasan Ruangin disewa sementara sebagai global shortcut lalu dilepas saat fokus pindah.
+<p align="center">
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Built_with-Rust-00a884" alt="Built with Rust"></a>
+  <a href="https://zapfast.rocks/download/"><img src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows-24292f" alt="Linux, macOS, and Windows"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-00a884" alt="MIT license"></a>
+</p>
 
-## Memasang
+ZapFast is a WhatsApp client written in Rust with
+[egui](https://www.egui.rs) and [fastframe](https://fastframe.dev), the
+framework behind a family of native desktop apps. It links to your phone as a
+companion device through
+[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and has no browser
+engine. In our Linux test it opens in under a second and uses about 200 MB of
+idle RAM, against 1.13 GB for WhatsApp Web.
+[See the measurements](https://zapfast.rocks/benchmarks/).
 
-Jalankan `Ruangin-Setup-<versi>.exe`. Installer belum ditandatangani, jadi Windows SmartScreen
-mungkin menampilkan peringatan: klik **More info** lalu **Run anyway**.
+The interface is available in English, Chinese (Simplified and Traditional),
+Dutch, French, German, Indonesian, Italian, Portuguese (Brazil), Russian,
+Spanish, and Turkish.
 
-## Menjalankan dari kode sumber (Windows)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-light.png">
+  <img src="docs/screenshot.png" alt="ZapFast showing a conversation with an attachment, voice messages, reactions, a quoted reply, and a link preview">
+</picture>
 
-Butuh Node.js 20 atau lebih baru.
+<details>
+<summary><strong>Watch ZapFast in action</strong></summary>
 
-```
-npm install
-npm start
-```
+https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
-Membuat installer sendiri (hasil di folder `dist`): `npm run dist`.
+</details>
 
-## Pembaruan otomatis
+[Features](#your-chats-on-your-desktop) · [Install](#install) · [Link your phone](#link-your-phone) · [Help](#guides-and-help)
 
-Aplikasi terpasang memeriksa pembaruan 20 detik setelah dibuka, lalu tiap 4 jam. Versi baru
-diunduh di latar belakang; setelah siap muncul notifikasi, ikon unduh di bilah kiri, dan tombol
-**Mulai ulang dan pasang**.
+## Your chats, on your desktop
 
-Aplikasi native ikut diperbarui dengan cara yang sama, tanpa menunggu pembaruan Ruangin:
-
-- ZapFast (WhatsApp) diperiksa ke `api.github.com/repos/crmne/zapfast/releases/latest` 30 detik
-  setelah Ruangin dibuka, lalu tiap 6 jam (`src/native-update.js`).
-- Versi baru diunduh ke `<data pengguna>/native/.staging/`, diperiksa SHA-256 terhadap
-  `checksums.txt` rilisnya, lalu exe-nya ditukar saat aplikasi itu tidak berjalan (saat Ruangin
-  dibuka berikutnya, atau saat aplikasi ditidurkan). Windows mengunci exe yang sedang berjalan,
-  jadi pertukaran tidak pernah dilakukan saat chat sedang terbuka.
-- Versi yang terpasang dicatat di `<data pengguna>/native/<aplikasi>/installed.json`, sehingga exe
-  yang sudah mutakhir tidak diunduh ulang.
-
-Sumber pembaruan: rilis GitHub di [hermadha/ruangin](https://github.com/hermadha/ruangin/releases)
-(diatur di `src/update-config.json` dan `build.publish` di `package.json`).
-
-Cara merilis versi baru:
-
-1. Naikkan `version` di `package.json`.
-2. Jalankan `npm run dist`.
-3. Buat rilis GitHub dan unggah `dist/Ruangin-Setup-<versi>.exe` serta `dist/latest.yml`
-   (mis. `gh release create v0.3.5 dist/Ruangin-Setup-0.3.5.exe dist/latest.yml`).
-
-## Pintasan
-
-| Pintasan | Fungsi |
+| Feature | What you can do |
 |---|---|
-| Ctrl+K | Palet perintah |
-| Ctrl+1 … 2 | Pindah ke aplikasi ke-N |
-| Ctrl+Tab / Ctrl+Shift+Tab | Aplikasi berikutnya / sebelumnya |
-| Ctrl+Shift+D | Jangan Ganggu |
-| Ctrl+L | Kunci |
-| Ctrl+R, F5 | Muat ulang (aplikasi web) |
+| **Messages** | Send formatted text, replies, edits, reactions, forwards, pictures, files, stickers, GIFs, polls, and voice messages. |
+| **Media in the chat** | Play voice messages, videos, round video messages, GIFs, and animated stickers in place. |
+| **Your history** | Keep your chats in an encrypted archive on this computer, fetch older messages from your phone as you scroll, and export locally saved chat history as text or a ZIP with downloaded attachments. |
+| **Several numbers** | Link more than one WhatsApp number and switch between them in one window. |
+| **Desktop controls** | Use keyboard shortcuts, select and copy text across messages, and stay linked in the tray with notifications. |
+| **Themes** | Choose light, dark, system appearance, or custom colours. On Omarchy, follow your desktop theme. |
+| **Privacy** | Hide locked chats behind a code, or the whole window behind an app lock. Nothing goes to a server of ours. |
 
-## Struktur
+## Install
 
+| Platform | Installation |
+|---|---|
+| **macOS** | `brew install --cask crmne/tap/zapfast`, or [download the Mac app](https://zapfast.rocks/download/#macos). |
+| **Arch Linux** | `yay -S zapfast-bin` |
+| **Windows** | Choose your build on the [Download page](https://zapfast.rocks/download/#windows). |
+| **Other Linux** | Find Nix, AppImage, and other options on the [Download page](https://zapfast.rocks/download/#linux). |
+| **From source** | Follow [Getting started](https://zapfast.rocks/getting-started/) for dependencies and commands. |
+
+## Link your phone
+
+1. Open ZapFast. It shows a QR code.
+2. On your phone, open WhatsApp, then **Settings**, **Linked devices**,
+   **Link a device**, and scan the code. Or click **Link with phone number**
+   and enter the eight-character code on your phone.
+3. Your recent chats arrive from the phone. Older messages follow as you
+   scroll up.
+
+The link survives restarts, and your phone does not need to stay online to
+read what ZapFast has already stored. See
+[Getting started](https://zapfast.rocks/getting-started/) for the full
+walkthrough and [How it links](https://zapfast.rocks/how-it-links/) for the
+details.
+
+## Guides and help
+
+The complete guide lives at **[zapfast.rocks](https://zapfast.rocks/)**.
+
+| You want to… | Read |
+|---|---|
+| Know what ZapFast does and does not do yet | [What is ZapFast?](https://zapfast.rocks/what-is-zapfast/) |
+| Link your phone or build from source | [Getting started](https://zapfast.rocks/getting-started/) |
+| Learn messages, stickers, polls, and shortcuts | [Using ZapFast](https://zapfast.rocks/using-zapfast/) |
+| Find settings, stored files, encryption, the app lock, and updates | [Settings and files](https://zapfast.rocks/settings-and-files/) |
+| Make your own theme | [Making a theme](https://zapfast.rocks/themes/) |
+| Understand what stays on this computer | [How it links](https://zapfast.rocks/how-it-links/) |
+| Understand account risk | [Account safety](https://zapfast.rocks/what-is-zapfast/#account-safety) |
+| Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/crmne/zapfast/issues/new/choose). |
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull
+request. To look at the interface without a WhatsApp account, run:
+
+```sh
+cargo run --features demo -- --demo
 ```
-src/main.js         proses utama: jendela, siklus hidup aplikasi native, IPC, tray, kunci, riwayat
-src/preload.js      jembatan aman ke UI (daftar putih saluran IPC)
-src/native-apps.js  aplikasi native: cari/unduh rilis, jalankan, hentikan
-src/native-update.js pembaruan aplikasi native (ZapFast) tanpa memasang ulang Ruangin
-src/win-embed.js    penempelan jendela native ke jendela Ruangin (Win32 lewat koffi)
-src/catalog.js      dua aplikasi bawaan
-src/icons.js        ikon aplikasi
-src/updater.js      pembaruan otomatis (electron-updater)
-src/ui/             antarmuka (HTML, CSS, JS tanpa framework)
-build/              ikon dan hook penanaman ikon .exe
-test/               tes unit (npm test) dan uji asap (node test/smoke.js)
-```
 
-## Berkas aplikasi
+[AGENTS.md](AGENTS.md) describes the architecture, [DEMO.md](DEMO.md) the
+demo pages, screenshots, and recorded tours, and
+[PACKAGING.md](PACKAGING.md) releases and packages.
 
-- Unduhan: `%APPDATA%/Ruangin/native/zapfast/` dan `%APPDATA%/Ruangin/native/telegram/`.
-- Data Telegram: `%APPDATA%/Ruangin/native/telegram/data`.
-- Untuk pemakaian offline: letakkan `zapfast.exe` di `vendor/zapfast/` dan/atau salinan portable
-  Telegram di `vendor/telegram/Telegram/` (kode sumber), atau
-  `resources/native/<aplikasi>/` pada build terpaket.
+Native notifications use Fastframe on Linux, macOS and Windows. ZapFast keeps
+its account/chat routing, privacy settings, notification limits and sound
+previews. Clicks open the announced message; reading a chat withdraws its
+tracked notifications. OS permissions and notification presentation still apply.
 
-## Lisensi
 
-MIT. ZapFast (MIT) dan Telegram Desktop (GPLv3 dengan pengecualian) adalah proyek pihak lain
-yang diunduh dari rilis resminya, bukan bagian dari repositori ini.
+## More native apps
+
+**Want Spotify just as fast and native?** [Spotifast](https://spotifast.rocks)
+is ZapFast's sibling. Both are built on
+[fastframe](https://fastframe.dev).
+
+## Acknowledgements
+
+ZapFast uses [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),
+[egui](https://www.egui.rs), [fastframe](https://fastframe.dev), the
+[Inter](https://rsms.me/inter/) typeface and Noto Color Emoji (OFL), and
+[Lucide](https://lucide.dev) icons (ISC), also used for the chat wallpaper
+doodles. The notification sounds are [Pidgin](https://pidgin.im)'s, under the
+GPL-2.0 (see `assets/sounds/`).
+
+ZapFast is an unofficial client and is not affiliated with WhatsApp or Meta.
+Using an unofficial client may be against WhatsApp's terms of service and
+could get an account suspended. Use it at your own risk. WhatsApp is a
+trademark of WhatsApp LLC.
+
+Licensed under the [MIT License](LICENSE).
+
+## Star history
+
+<a href="https://www.star-history.com/?repos=crmne%2Fzapfast&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=crmne/zapfast&amp;type=date&amp;theme=dark">
+    <img alt="ZapFast GitHub stars over time" src="https://api.star-history.com/chart?repos=crmne/zapfast&amp;type=date">
+  </picture>
+</a>
