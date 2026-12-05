@@ -1,0 +1,83 @@
+name: Ruangin
+
+# Linux: tes dan tangkapan layar mode demo (cepat, untuk memeriksa UI).
+# Windows: tes, ruangin.exe rilis, dan installer. Rilis bertag v* ditangani release.yml.
+on:
+  push:
+    branches: [main, ruangin-next]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: tes + tangkapan layar (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Dependensi sistem
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev \
+            libgl1-mesa-dri libasound2-dev libpipewire-0.3-dev clang libclang-dev cmake perl \
+            xvfb fonts-noto-color-emoji
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux
+      - name: Tes
+        run: cargo test --locked --all-targets --features demo
+      - name: Tangkapan layar demo
+        run: |
+          mkdir -p shots
+          for page in chat chat,light empty settings login pair about info; do
+            name=$(echo "$page" | tr ',' '-')
+            xvfb-run -a -s "-screen 0 1400x900x24" \
+              target/debug/ruangin --demo-page "$page" --demo-titlebar \
+              --demo-shot "shots/$name.png" --demo-shot-delay 4000 || echo "gagal: $page"
+          done
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tangkapan-layar
+          path: shots/*.png
+
+  windows:
+    name: tes + build (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain; if ($LASTEXITCODE) { rustup toolchain install }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+      - name: Tes
+        run: cargo test --locked --all-targets
+      - name: Build rilis
+        run: cargo build --locked --release
+      - name: Installer
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DVersion=$version" /DArch=x86_64 "/DBinary=$PWD\target\release\ruangin.exe" "/DOutputDir=$PWD\dist" packaging\windows\ruangin.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruangin-windows
+          path: |
+            target/release/ruangin.exe
+            dist/*.exe

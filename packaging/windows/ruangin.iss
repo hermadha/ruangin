@@ -70,7 +70,7 @@ VersionInfoVersion={#NumericVersion}.0
 ShowLanguageDialog=no
 
 [Languages]
-Name: "id"; MessagesFile: "compiler:Languages\Indonesian.isl"
+; Inno Setup tidak membawa terjemahan Indonesia resmi; installer biasanya berjalan senyap.
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
