@@ -21489,10 +21489,14 @@ mod tests {
                 3.0,
             )
         };
-        let expected = [
-            bar(&quoted("group-reply"), palette.bubble_in),
-            bar(&quoted("quote-own"), palette.bubble_out),
-        ];
+        // A bubble with white text, as Ruangin's indigo has, draws its
+        // quotes white instead (`quote_colours`).
+        let own_bar = if palette.on_bubble(true).text == egui::Color32::WHITE {
+            egui::Color32::WHITE.gamma_multiply(0.6)
+        } else {
+            bar(&quoted("quote-own"), palette.bubble_out)
+        };
+        let expected = [bar(&quoted("group-reply"), palette.bubble_in), own_bar];
         fn bars(shape: &egui::Shape, out: &mut Vec<egui::Color32>) {
             match shape {
                 egui::Shape::Rect(rect) if (rect.rect.width() - 4.0).abs() < 0.01 => {
