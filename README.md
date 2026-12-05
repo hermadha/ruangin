@@ -13,6 +13,10 @@ WhatsApp dan Telegram bukan milik atau afiliasi Ruangin; semua merek milik pemil
 - **Telegram native (Telegram Desktop).** Rilis portable resmi Telegram, dijalankan dengan `-workdir` di folder aplikasi supaya datanya mandiri.
 - **Dua-duanya jalan otomatis** saat Ruangin dibuka, jadi notifikasi WhatsApp dan Telegram sama-sama masuk; bisa dimatikan per aplikasi lewat dialog Performa.
 - **Unduh otomatis sekali.** Saat aplikasi pertama kali dibuka, Ruangin mengunduh ZapFast (±32 MB) dan Telegram (±87 MB) dari rilis resmi masing-masing, memeriksa SHA-256 ZapFast terhadap `checksums.txt` rilisnya, lalu menjalankannya. Progres tampil di panel aplikasi.
+- **ZapFast diperbarui sendiri.** 30 detik setelah Ruangin dibuka, lalu tiap 6 jam, rilis terbaru ZapFast
+  diperiksa di GitHub. Versi baru diunduh di latar belakang, diperiksa SHA-256-nya, dan dipasang saat
+  aplikasi itu tidak sedang berjalan — jadi pembaruan WhatsApp datang tanpa memasang ulang Ruangin, dan
+  sesi/login tidak tersentuh.
 - **Dua aplikasi, satu rail.** Klik ikon untuk berpindah; aplikasi yang tidak dipakai disembunyikan, bukan ditutup. Ikon yang sama memunculkan jendela yang sudah berjalan (single instance bawaan masing-masing aplikasi).
 - **Tidur hemat RAM.** Menidurkan aplikasi menutup prosesnya; login tetap tersimpan di disk dan aplikasi menyambung lagi saat dibuka.
 - **Tray, Jangan Ganggu, mode fokus, kunci PIN** (hash scrypt), dan palet perintah (Ctrl+K).
@@ -41,6 +45,17 @@ Aplikasi terpasang memeriksa pembaruan 20 detik setelah dibuka, lalu tiap 4 jam.
 diunduh di latar belakang; setelah siap muncul notifikasi, ikon unduh di bilah kiri, dan tombol
 **Mulai ulang dan pasang**.
 
+Aplikasi native ikut diperbarui dengan cara yang sama, tanpa menunggu pembaruan Ruangin:
+
+- ZapFast (WhatsApp) diperiksa ke `api.github.com/repos/crmne/zapfast/releases/latest` 30 detik
+  setelah Ruangin dibuka, lalu tiap 6 jam (`src/native-update.js`).
+- Versi baru diunduh ke `<data pengguna>/native/.staging/`, diperiksa SHA-256 terhadap
+  `checksums.txt` rilisnya, lalu exe-nya ditukar saat aplikasi itu tidak berjalan (saat Ruangin
+  dibuka berikutnya, atau saat aplikasi ditidurkan). Windows mengunci exe yang sedang berjalan,
+  jadi pertukaran tidak pernah dilakukan saat chat sedang terbuka.
+- Versi yang terpasang dicatat di `<data pengguna>/native/<aplikasi>/installed.json`, sehingga exe
+  yang sudah mutakhir tidak diunduh ulang.
+
 Sumber pembaruan: rilis GitHub di [hermadha/ruangin](https://github.com/hermadha/ruangin/releases)
 (diatur di `src/update-config.json` dan `build.publish` di `package.json`).
 
@@ -68,6 +83,7 @@ Cara merilis versi baru:
 src/main.js         proses utama: jendela, siklus hidup aplikasi native, IPC, tray, kunci, riwayat
 src/preload.js      jembatan aman ke UI (daftar putih saluran IPC)
 src/native-apps.js  aplikasi native: cari/unduh rilis, jalankan, hentikan
+src/native-update.js pembaruan aplikasi native (ZapFast) tanpa memasang ulang Ruangin
 src/win-embed.js    penempelan jendela native ke jendela Ruangin (Win32 lewat koffi)
 src/catalog.js      dua aplikasi bawaan
 src/icons.js        ikon aplikasi

@@ -6,7 +6,7 @@ const INVOKE = new Set([
   'svc:add', 'svc:update', 'svc:remove', 'svc:reorder', 'svc:activate', 'svc:nav', 'svc:clear',
   'svc:sleep', 'svc:sleepAll', 'perf:get',
   'native:focus', 'native:info',
-  'update:check', 'update:install',
+  'update:check', 'update:install', 'native:update-check',
   'history:get', 'history:clear',
   'dnd:set', 'overlay:set', 'settings:set',
   'lock:set', 'lock:remove', 'lock:now', 'lock:unlock'

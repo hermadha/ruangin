@@ -10,6 +10,7 @@ const { parseBadge, normalizeUrl, hashPin, verifyPin, colorFromName } = require(
 const { createIconService } = require('./icons');
 const { createUpdater, loadFeed } = require('./updater');
 const { nativeForType, createRunner } = require('./native-apps');
+const { createNativeUpdater } = require('./native-update');
 const embed = require('./win-embed');
 const I18N = require('./ui/i18n');
 
@@ -91,6 +92,7 @@ class Store {
 // ---------- Status ----------
 let store;
 let updater = null;
+let nativeUpdater = null; // pembaru aplikasi native (WhatsApp/ZapFast) tanpa memasang ulang Ruangin
 let iconSvc; // pencari dan perapi logo aplikasi
 let catalogReady = Promise.resolve();
 let catalogDone = false;
@@ -293,6 +295,28 @@ function fetchText(url) {
   });
 }
 
+/** Baca JSON kecil (mis. rilis terbaru GitHub) lewat Electron net. */
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = net.request({
+      method: 'GET',
+      url,
+      redirect: 'follow',
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'ruangin' }
+    });
+    req.on('response', (res) => {
+      if (res.statusCode !== 200) return reject(new Error('HTTP ' + res.statusCode));
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 /** Unduh exe sekali saja, lalu jalankan. */
 async function installNative(id) {
   const svc = svcById(id);
@@ -330,6 +354,9 @@ function startNative(id) {
   const svc = svcById(id);
   if (!svc || !nativeRunner) return false;
   try {
+    // Pembaruan yang tertunda dipasang dulu: saat aplikasi belum berjalan exe-nya bisa
+    // ditukar, jadi versi baru ZapFast terpakai tanpa memasang ulang Ruangin.
+    nativeUpdater?.applyIfIdle(svc.type);
     if (nativeRunner.isRunning(id)) nativeRunner.surface(svc.type);
     else nativeRunner.start(id, svc.type);
     nativeRt(id, { running: true, missing: false, error: null, title: svc.name });
@@ -367,6 +394,7 @@ function snapshot() {
   return {
     config: { ...c, lock: undefined, hasLock: !!c.lock },
     update: updater ? updater.state : { status: 'idle' },
+    nativeUpdate: nativeUpdater ? nativeUpdater.state : {},
     rt: Object.fromEntries(rt),
     locked,
     version: app.getVersion()
@@ -1116,6 +1144,7 @@ function registerIpc() {
   });
 
   handle('update:check', async () => (updater ? updater.check() : { status: 'disabled' }));
+  handle('native:update-check', async (type) => (nativeUpdater ? nativeUpdater.check(type) : { status: 'disabled' }));
   handle('update:install', () => {
     if (!updater) return false;
     quitting = true; // jangan berhenti di tray
@@ -1270,6 +1299,25 @@ function start() {
     }
   });
   updater.start();
+  // Aplikasi native ikut diperbarui sendiri: ZapFast (WhatsApp) diperiksa 30 detik setelah
+  // dibuka lalu tiap 6 jam. Versi baru diunduh di latar belakang dan dipasang saat aplikasi
+  // itu tidak berjalan, jadi tidak perlu memasang ulang Ruangin.
+  nativeUpdater = createNativeUpdater({
+    runner: nativeRunner,
+    nativeRoot: path.join(app.getPath('userData'), 'native'),
+    tools: { download: downloadFile, getText: fetchText, getJson: fetchJson },
+    isRunning: (type) => store.data.services.some((s) => s.type === type && nativeRunner.isRunning(s.id)),
+    busy: () => installing.size > 0,
+    onState: () => pushState(),
+    notify: (type, version) => {
+      if (!Notification.isSupported() || store.data.dnd) return;
+      const name = CATALOG.find((c) => c.type === type)?.name || type;
+      const n = new Notification({ title: t('native.updTitle'), body: t('native.updBody', { name, v: version }) });
+      n.on('click', showWindow);
+      n.show();
+    }
+  });
+  nativeUpdater.start();
   Menu.setApplicationMenu(null);
   locked = !!store.data.lock;
 

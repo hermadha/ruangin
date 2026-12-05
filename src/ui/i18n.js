@@ -88,6 +88,8 @@
       'upd.railDl': 'Mengunduh pembaruan {p}%',
       'upd.notifTitle': 'Pembaruan Ruangin siap',
       'upd.notifBody': 'Versi {v} sudah diunduh. Mulai ulang untuk memasang.',
+      'native.updTitle': 'Aplikasi diperbarui otomatis',
+      'native.updBody': '{name} sudah diperbarui ke versi {v}.',
 
       'hist.title': 'Riwayat pemakaian',
       'hist.hint': 'Waktu pemakaian tiap aplikasi. Disimpan di komputer ini saja.',
@@ -313,6 +315,8 @@
       'upd.railDl': 'Downloading update {p}%',
       'upd.notifTitle': 'Ruangin update ready',
       'upd.notifBody': 'Version {v} has been downloaded. Restart to install.',
+      'native.updTitle': 'App updated automatically',
+      'native.updBody': '{name} has been updated to version {v}.',
 
       'hist.title': 'Usage history',
       'hist.hint': 'Time spent in each app. Stored on this computer only.',

@@ -60,6 +60,9 @@ async function cdp(wsUrl) {
   const electron = require('electron');
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
+  // Terminal berbasis Electron (mis. app yang menyematkan Node) bisa mewariskan ini;
+  // bila tetap ada, electron.exe berjalan sebagai Node biasa dan UI tidak pernah dimuat.
+  delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electron, ['.', '--no-sandbox', `--user-data-dir=${userData}`, `--remote-debugging-port=${PORT_CDP}`], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
@@ -94,10 +97,13 @@ async function cdp(wsUrl) {
     for (let i = 0; i < 20 && !(await c.evaluate("!!document.querySelector('.svc .logo img')")); i++) await sleep(300);
     assert.ok(await c.evaluate("!!document.querySelector('.svc .logo img')"), 'favicon tampil di rail');
 
-    // katalog memakai logo (gambar), bukan huruf
+    // katalog kini berisi dua aplikasi native, bukan daftar layanan web
     await c.evaluate("document.querySelector('.ibtn[title=\"Tambah aplikasi\"]').click()");
-    for (let i = 0; i < 40 && (await c.evaluate("document.querySelectorAll('.modal .tile .logo img').length")) < 20; i++) await sleep(500);
-    assert.ok(await c.evaluate("document.querySelectorAll('.modal .tile .logo img').length") >= 20, 'logo di katalog');
+    for (let i = 0; i < 40 && (await c.evaluate("document.querySelectorAll('.modal .tile').length")) < 2; i++) await sleep(300);
+    assert.deepEqual(
+      await c.evaluate("[...document.querySelectorAll('.modal .tile b')].map((b) => b.textContent)"),
+      ['WhatsApp', 'Telegram'], 'katalog dua aplikasi native'
+    );
     await c.evaluate("document.querySelector('.modal header .ibtn').click()");
     await sleep(200);
     assert.equal(await c.evaluate("getComputedStyle(document.querySelector('.svc')).borderTopWidth"), '0px', 'tanpa border');

@@ -11,6 +11,11 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
+/** Alamat dasar aset rilis GitHub: https://github.com/<owner/repo>/releases/download/v<versi>. */
+function releaseBase(repo, version) {
+  return `https://github.com/${repo}/releases/download/v${String(version).replace(/^v/i, '')}`;
+}
+
 /** Daftar aplikasi native yang dikenal. Kunci = `type` di katalog. */
 const NATIVE_APPS = {
   zapfast: {
@@ -28,7 +33,13 @@ const NATIVE_APPS = {
       version: '0.21.3',
       base: 'https://github.com/crmne/zapfast/releases/download/v0.21.3',
       zip: 'zapfast-v0.21.3-x86_64-pc-windows-msvc.zip',
-      checksums: 'checksums.txt'
+      checksums: 'checksums.txt',
+      // Pembaruan otomatis: rilis terbaru dibaca dari GitHub, lalu aset zip Windows
+      // dipilih dari namanya. Tanpa `api`, aplikasi ini hanya dipasang sekali.
+      repo: 'crmne/zapfast',
+      api: 'https://api.github.com/repos/crmne/zapfast/releases/latest',
+      asset: 'zapfast-v{version}-x86_64-pc-windows-msvc.zip',
+      assetPattern: 'x86_64-pc-windows-msvc\\.zip$'
     }
   },
   telegram: {
@@ -82,6 +93,82 @@ function resolveExe(def, opts = {}) {
 /** Alamat unduhan untuk satu berkas rilis. */
 function releaseUrl(def, name) {
   return def.release ? `${def.release.base}/${name}` : null;
+}
+
+/** "v0.21.3" -> [0, 21, 3]; bagian yang bukan angka diabaikan. */
+function versionParts(v) {
+  return String(v || '').trim().replace(/^v/i, '').split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
+}
+
+/** Bandingkan dua versi rilis: -1 (a lebih lama), 0 (sama), 1 (a lebih baru). */
+function cmpVersion(a, b) {
+  const x = versionParts(a);
+  const y = versionParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
+    const diff = (x[i] || 0) - (y[i] || 0);
+    if (diff) return diff > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+/** Deskriptor rilis untuk satu versi tertentu (unduhan + checksum), atau null. */
+function releaseFor(def, version) {
+  const r = def && def.release;
+  if (!r) return null;
+  const v = String(version || r.version || '').trim().replace(/^v/i, '');
+  if (!/^\d+(\.\d+)*$/.test(v)) return null;
+  if (v === r.version) return r;
+  if (!r.repo || !r.asset) return null;
+  return { ...r, version: v, zip: r.asset.replace('{version}', v), base: releaseBase(r.repo, v) };
+}
+
+/** Rilis terbaru dari JSON GitHub `/releases/latest`, atau null bila tak ada aset yang cocok. */
+function latestFromApi(json, def) {
+  const r = def && def.release;
+  const tag = String(json && json.tag_name || '').trim().replace(/^v/i, '');
+  if (!r || !r.repo || !/^\d+(\.\d+)*$/.test(tag)) return null;
+  const names = (json.assets || []).map((a) => String(a && a.name || ''));
+  const pattern = new RegExp(r.assetPattern || '');
+  // Hanya aset yang benar-benar ada di rilis itu; rilis tanpa zip Windows dilewati.
+  const zip = names.find((n) => pattern.test(n));
+  if (!zip) return null;
+  return { ...r, version: tag, zip, base: releaseBase(r.repo, tag) };
+}
+
+/** Nama berkas penanda versi yang benar-benar terpasang di sebuah folder aplikasi. */
+const MARKER = 'installed.json';
+
+function markerFile(dir) {
+  return path.join(dir, MARKER);
+}
+
+/** Isi penanda versi terpasang, atau null. */
+function readInstalled(dir) {
+  try {
+    const info = JSON.parse(fs.readFileSync(markerFile(dir), 'utf8'));
+    return info && typeof info === 'object' ? info : null;
+  } catch { return null; }
+}
+
+function writeInstalled(dir, info) {
+  try {
+    fs.writeFileSync(markerFile(dir), JSON.stringify({ ...info, at: Date.now() }, null, 2));
+  } catch { /* penanda hanya dipakai pembaruan; kegagalan menulisnya tidak fatal */ }
+}
+
+/**
+ * Versi yang tercatat terpasang di folder aplikasi, atau null bila belum pernah dicatat.
+ * Exe dari versi lama bisa ada tanpa penanda; pemanggil memakai null itu untuk memutuskan
+ * apakah perlu memastikan versinya sekali (lihat src/native-update.js).
+ */
+function installedVersion(def, dir) {
+  const info = readInstalled(dir);
+  return info && info.version ? String(info.version) : null;
+}
+
+/** Apakah exe aplikasi ini sudah ada di folder terpasang. */
+function hasExe(def, dir) {
+  try { return fs.statSync(path.join(dir, def.exeRel || def.exe)).isFile(); } catch { return false; }
 }
 
 /** Baris "<sha256>  <nama berkas>" dari checksums.txt -> hash untuk berkas itu (atau null). */
@@ -225,33 +312,40 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
   }
 
   /**
-   * Unduh dan pasang exe rilis resmi ke installDir. tools: { download(url, dest, onProgress) ,
-   * getText(url) } disediakan proses utama karena hanya di sana tersedia Electron `net`.
+   * Unduh dan pasang exe rilis resmi ke `options.dir` (bawaan: folder aplikasi).
+   * tools: { download(url, dest, onProgress), getText(url), extract(zip, dir) } disediakan
+   * proses utama karena hanya di sana tersedia Electron `net`; `extract` opsional untuk uji.
+   * options: { release, dir } — `release` dipakai pembaruan untuk memasang versi lain ke
+   * folder sementara tanpa menyentuh exe yang sedang berjalan.
    */
-  async function install(type, tools = {}) {
+  async function install(type, tools = {}, options = {}) {
     const def = nativeForType(type);
-    if (!def || !def.release) throw new Error('noRelease');
-    if (!opts.nativeRoot) throw new Error('noNativeRoot');
-    const dir = installDirFor(def);
+    const release = options.release || (def && def.release);
+    if (!def || !release) throw new Error('noRelease');
+    if (!opts.nativeRoot && !options.dir) throw new Error('noNativeRoot');
+    const dir = options.dir || installDirFor(def);
     const { download, getText } = tools;
     if (typeof download !== 'function') throw new Error('noDownload');
     const report = tools.onProgress || onProgress;
+    const source = { release };
 
     fs.mkdirSync(dir, { recursive: true });
-    const zipPath = path.join(dir, def.release.zip);
-    await download(releaseUrl(def, def.release.zip), zipPath, (p) => report?.(p));
+    const zipPath = path.join(dir, release.zip);
+    await download(releaseUrl(source, release.zip), zipPath, (p) => report?.(p));
 
     // Checksum resmi memastikan berkas yang diunduh utuh dan memang dari rilis itu.
-    if (typeof getText === 'function') {
+    if (typeof getText === 'function' && release.checksums) {
       let expected = null;
-      try { expected = parseChecksums(await getText(releaseUrl(def, def.release.checksums)), def.release.zip); } catch { /* lanjut tanpa checksum */ }
+      try { expected = parseChecksums(await getText(releaseUrl(source, release.checksums)), release.zip); } catch { /* lanjut tanpa checksum */ }
       if (expected && sha256File(zipPath) !== expected) {
         try { fs.unlinkSync(zipPath); } catch { /* sudah hilang */ }
         throw new Error('checksum');
       }
     }
 
-    const ok = await extractZip(zipPath, dir);
+    const ok = typeof tools.extract === 'function'
+      ? await tools.extract(zipPath, dir)
+      : await extractZip(zipPath, dir);
     if (!ok) throw new Error('extract');
     try { fs.unlinkSync(zipPath); } catch { /* zip sudah hilang */ }
 
@@ -261,6 +355,7 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
     if (def.keepTree) {
       target = path.join(dir, def.exeRel || def.exe);
       if (!fs.existsSync(target)) throw new Error('extract');
+      writeInstalled(dir, { type: def.key, version: release.version, zip: release.zip });
       return target;
     }
     const found = findFile(dir, def.exeRel || def.exe);
@@ -268,12 +363,15 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
     target = path.join(dir, def.exeRel || def.exe);
     if (path.resolve(found) !== path.resolve(target)) fs.copyFileSync(found, target);
 
-    // Bersihkan sisa ekstraksi: hanya exe yang disimpan.
+    // Bersihkan sisa ekstraksi: hanya exe dan penanda versi yang disimpan.
     for (const entry of fs.readdirSync(dir)) {
       const p = path.join(dir, entry);
-      if (path.resolve(p) === path.resolve(target)) continue;
+      if (path.resolve(p) === path.resolve(target) || entry === MARKER) continue;
       try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* dipakai proses lain */ }
     }
+    // Penanda dipakai pembaruan berikutnya: exe 0.21.3 yang dipasang tidak akan
+    // diunduh ulang hanya karena katalog masih mematok versi lama.
+    writeInstalled(dir, { type: def.key, version: release.version, zip: release.zip, sha256: sha256File(target) });
     return target;
   }
 
@@ -281,5 +379,7 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
 }
 
 module.exports = {
-  NATIVE_APPS, nativeForType, candidates, resolveExe, releaseUrl, parseChecksums, findFile, createRunner
+  NATIVE_APPS, MARKER, nativeForType, candidates, resolveExe, releaseUrl, releaseBase, releaseFor,
+  latestFromApi, cmpVersion, versionParts, parseChecksums, findFile, installedVersion, hasExe,
+  readInstalled, writeInstalled, createRunner
 };
