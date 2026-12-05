@@ -1023,15 +1023,8 @@ pub fn search_field(
         (false, false) => palette.surface,
     };
     ui.painter().rect_filled(rect, height / 2.0, fill);
-    // Ruangin: a focused field is ringed in the accent, and so is its glass.
-    if has_focus {
-        ui.painter().rect_stroke(
-            rect,
-            height / 2.0,
-            Stroke::new(1.5, palette.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
+    // Ruangin: the magnifier lights in the accent while the field has focus;
+    // the ring stays the one focus outline every control shares.
     let icon_rect =
         Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
     Icon::Search
@@ -2681,7 +2674,7 @@ mod tests {
     }
 
     /// The fingerprint [`whatsapp_bubbles_are_unchanged`] recorded.
-    const WHATSAPP_BUBBLES: u64 = 0x179b_3424_7615_2b9a;
+    const WHATSAPP_BUBBLES: u64 = 0x8519_bf4f_a733_230f;
 
     /// Every shape-checking test below draws into this view.
     const SCREEN: egui::Rangef = egui::Rangef {

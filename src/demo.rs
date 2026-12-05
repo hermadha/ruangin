@@ -17989,11 +17989,18 @@ mod tests {
                 .map(|(_, node)| node)
                 .collect();
         }
-        let bells: Vec<_> = nodes
+        // Top to bottom, as the rows are drawn: the tree's own order follows
+        // the widgets' ids, which any widget drawn earlier can reshuffle.
+        let mut bells: Vec<_> = nodes
             .iter()
             .filter(|node| node.label() == Some("Mute notifications"))
-            .map(|node| node.toggled() == Some(egui::accesskit::Toggled::True))
+            .map(|node| {
+                let top = node.bounds().map_or(0.0, |bounds| bounds.y0);
+                (top, node.toggled() == Some(egui::accesskit::Toggled::True))
+            })
             .collect();
+        bells.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let bells: Vec<_> = bells.into_iter().map(|(_, on)| on).collect();
         assert_eq!(bells, [false, true], "one bell per account, the second on");
         // Only the muted account's row says so, not the one on screen.
         let said: Vec<_> = nodes
@@ -23155,7 +23162,7 @@ mod tests {
         render(&mut app, &ctx);
         let texture = ctx
             .data_mut(|data| {
-                data.get_temp::<egui::TextureHandle>(egui::Id::new(("zapfast-mark", 44_usize)))
+                data.get_temp::<egui::TextureHandle>(egui::Id::new(("ruangin-mark", 44_usize)))
             })
             .expect("the mark was drawn at 44 pixels");
         assert_eq!(texture.size(), [44, 44]);
@@ -25714,17 +25721,19 @@ mod rail_tests {
             assert_eq!(me.size(), egui::vec2(32.0, 32.0));
             // A Mac lays out its own way whichever the preview says.
             if crate::theme::macos_chrome(&ctx) {
+                // Ruangin's mark takes the first cell below the lights.
                 assert!(
-                    top[0].top() >= 36.0 && top[0].top() < 60.0,
-                    "just below the traffic lights: {:?}",
+                    top[0].top() >= 36.0 + 48.0 && top[0].top() < 60.0 + 48.0,
+                    "a cell below the traffic lights: {:?}",
                     top[0]
                 );
                 // The lights reach over the list header, whose title makes
                 // way for them.
                 assert!(header.left() + 14.0 + crate::ui::rail::lights_overhang(&ctx) >= 84.0);
             } else {
-                // Chats sits level with the list header's title row.
-                assert!((top[0].center().y - header.center().y).abs() < 3.0);
+                // Ruangin's mark sits level with the list header's title
+                // row, and Chats one 48-point cell below it.
+                assert!((top[0].center().y - 48.0 - header.center().y).abs() < 3.0);
             }
             assert!(Destination::Chats.lit(&app));
             // Beside the list the rail does not repeat its chats.

@@ -4877,6 +4877,9 @@ fn bubble(
         tailed,
     } = place;
     let own = message.from_me;
+    // The menu's outline lies on the wallpaper, not on the bubble, so it keeps
+    // the window's accent (the bubble's may be white, as on Ruangin's indigo).
+    let outline = view.palette.accent;
     // Greys that read on the panel can vanish on the bubble; use its own.
     let view = &View {
         palette: view.palette.on_bubble(own),
@@ -4936,6 +4939,7 @@ fn bubble(
                             show_sender,
                             tailed,
                             max_width,
+                            outline,
                             actions,
                         ));
                     });
@@ -4988,6 +4992,7 @@ fn bubble(
                     show_sender,
                     tailed,
                     max_width,
+                    outline,
                     actions,
                 ));
             }
@@ -5565,6 +5570,7 @@ fn bubble_frame(
     show_sender: bool,
     tailed: bool,
     max_width: f32,
+    outline: Color32,
     actions: &mut Vec<Action>,
 ) -> egui::Response {
     let palette = view.palette;
@@ -6011,7 +6017,7 @@ fn bubble_frame(
         ui.painter().rect_stroke(
             inner.response.rect.expand(2.0),
             12.0,
-            Stroke::new(theme::FOCUS_STROKE_WIDTH, palette.accent),
+            Stroke::new(theme::FOCUS_STROKE_WIDTH, outline),
             egui::StrokeKind::Outside,
         );
     }
@@ -6140,7 +6146,10 @@ struct QuoteColours {
 /// and the fill a 15% white wash over the bubble. Elsewhere the bar and name
 /// take `tint`, the quoted sender's colour, over the window's.
 fn quote_colours(palette: &Palette, own: bool, tint: impl FnOnce() -> Color32) -> QuoteColours {
-    if own && palette.bubbles == theme::BubbleStyle::Messages {
+    // White on a saturated balloon: Messages' blue, and any own bubble that
+    // `Palette::on_bubble` gives white text, such as Ruangin's indigo, where a
+    // sender's colour could vanish.
+    if own && (palette.bubbles == theme::BubbleStyle::Messages || palette.text == Color32::WHITE) {
         return QuoteColours {
             fill: Color32::WHITE.gamma_multiply(0.15),
             bar: Color32::WHITE.gamma_multiply(0.6),
@@ -13263,12 +13272,18 @@ mod reaction_tests {
     /// Messages draws a photo alone in its message without a bubble, with
     /// a bubble's corners; anything else in the message keeps the bubble.
     /// A quote on your own Messages balloon is white on its blue, in both
-    /// appearances; on others' balloons and in WhatsApp's style it keeps the
+    /// appearances, and so is one on Ruangin's indigo; on others' balloons,
+    /// and on an own bubble that keeps the palette's text, it keeps the
     /// quoted sender's colour.
     #[test]
     fn quotes_on_own_messages_balloons_are_white() {
         let tint = Color32::from_rgb(0x80, 0x40, 0xc0);
-        for palette in [Palette::messages(), Palette::messages_light()] {
+        for palette in [
+            Palette::messages(),
+            Palette::messages_light(),
+            Palette::dark(),
+            Palette::light(),
+        ] {
             let own = quote_colours(&palette.on_bubble(true), true, || tint);
             assert_eq!(own.name, Color32::WHITE);
             assert_eq!(own.text, Color32::WHITE.gamma_multiply(0.6));
@@ -13277,11 +13292,14 @@ mod reaction_tests {
             let theirs = quote_colours(&palette.on_bubble(false), false, || tint);
             assert_eq!((theirs.name, theirs.bar), (tint, tint));
         }
-        for palette in [Palette::dark(), Palette::light()] {
-            let own = quote_colours(&palette.on_bubble(true), true, || tint);
-            assert_eq!((own.name, own.bar), (tint, tint));
-            assert_eq!(own.fill, palette.window.gamma_multiply(0.35));
-        }
+        // A quiet own bubble keeps the palette's text, and the sender's colour.
+        let palette = Palette {
+            bubble_out: Palette::dark().surface,
+            ..Palette::dark()
+        };
+        let own = quote_colours(&palette.on_bubble(true), true, || tint);
+        assert_eq!((own.name, own.bar), (tint, tint));
+        assert_eq!(own.fill, palette.window.gamma_multiply(0.35));
     }
 
     #[test]
