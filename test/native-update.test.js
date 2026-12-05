@@ -179,3 +179,30 @@ test('aplikasi tanpa sumber rilis dilewati', async () => {
   assert.equal((await updater.check('telegram')).status, 'disabled');
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('exe bawaan installer: versi sama tidak diunduh ulang, versi baru tetap diperbarui', async () => {
+  const root = tmp();
+  const resources = tmp();
+  const bundled = path.join(resources, 'native', 'zapfast');
+  fs.mkdirSync(bundled, { recursive: true });
+  fs.writeFileSync(path.join(bundled, 'zapfast.exe'), `exe-${def.release.version}`);
+  const runner = createRunner({ nativeRoot: root, resourcesPath: resources });
+
+  // Rilis terbaru sama dengan versi bawaan: tidak ada unduhan sama sekali.
+  let downloads = 0;
+  const same = fakeTools(def.release.version);
+  same.download = async (url, dest) => { downloads += 1; return fakeTools(def.release.version).download(url, dest); };
+  const u1 = createNativeUpdater({ runner, nativeRoot: root, tools: same, isRunning: () => false });
+  const s1 = await u1.check('zapfast');
+  assert.equal(s1.status, 'current');
+  assert.equal(s1.current, def.release.version);
+  assert.equal(downloads, 0);
+
+  // Rilis lebih baru: diunduh ke folder data, lalu exe itu yang dipakai.
+  const u2 = createNativeUpdater({ runner, nativeRoot: root, tools: fakeTools('0.99.0'), isRunning: () => false });
+  assert.equal((await u2.check('zapfast')).status, 'applied');
+  assert.equal(installedVersion(def, path.join(root, 'zapfast')), '0.99.0');
+  assert.equal(runner.exeFor('zapfast'), path.join(root, 'zapfast', 'zapfast.exe'));
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(resources, { recursive: true, force: true });
+});

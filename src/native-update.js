@@ -146,10 +146,20 @@ function createNativeUpdater({
     if (!latest) return set(type, { status: 'error', error: 'noRelease' });
 
     const dir = dirFor(def);
-    const current = installedVersion(def, dir);
-    // Aplikasi yang belum pernah dipasang ditangani pemasangan biasa (unduh sekali saat dipakai),
-    // bukan pembaruan: jangan unduh di latar belakang untuk aplikasi yang tidak dipakai.
-    if (!current && !hasExe(def, dir)) return set(type, { status: 'absent', checkedAt: Date.now() });
+    let current = installedVersion(def, dir);
+    if (!current && !hasExe(def, dir)) {
+      // Belum ada unduhan di folder data, tetapi exe bawaan installer (resources/native atau
+      // vendor/) dipakai: versinya adalah versi yang dipatok katalog. Tanpa ini pengguna
+      // installer tidak pernah diperbarui, dan versi yang sama tidak perlu diunduh ulang.
+      const exe = runner?.exeFor?.(type);
+      if (exe && path.resolve(exe) !== path.resolve(path.join(dir, def.exeRel || def.exe))) {
+        current = def.release.version;
+      } else {
+        // Aplikasi yang belum pernah dipasang ditangani pemasangan biasa (unduh sekali saat
+        // dipakai), bukan pembaruan: jangan unduh di latar belakang untuk aplikasi yang tidak dipakai.
+        return set(type, { status: 'absent', checkedAt: Date.now() });
+      }
+    }
     if (current && cmpVersion(current, latest.version) >= 0) {
       // Unduhan tertunda untuk versi lama tidak berguna lagi.
       if (stagedUpdate(nativeRoot, def)) applyIfIdle(type);
