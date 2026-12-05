@@ -157,12 +157,20 @@ function createNativeUpdater({
     }
 
     set(type, { status: 'downloading', current, next: latest.version, percent: 0 });
+    const stage = stagingDir(nativeRoot, def, latest.version);
     try {
       await runner.install(type, {
         ...tools,
-        onProgress: (p) => set(type, { percent: Math.round(Math.max(0, Math.min(1, p || 0)) * 100) })
-      }, { release: latest, dir: stagingDir(nativeRoot, def, latest.version) });
+        // Cukup segarkan UI saat persennya berubah, bukan setiap potongan data.
+        onProgress: (p) => {
+          const pct = Math.round(Math.max(0, Math.min(1, p || 0)) * 100);
+          if (pct === (states.get(type) || {}).percent) return;
+          set(type, { percent: pct });
+        }
+      }, { release: latest, dir: stage });
     } catch (err) {
+      // Unduhan yang gagal tidak boleh meninggalkan folder setengah jadi.
+      try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* sudah bersih */ }
       return set(type, { status: 'error', next: latest.version, error: shortError(err) });
     }
 
