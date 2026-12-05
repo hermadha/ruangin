@@ -1,12 +1,14 @@
 [package]
+# The crate keeps ZapFast's name so merges from upstream stay simple; the app,
+# its executable and everything a user sees are Ruangin.
 name = "zapfast"
-version = "0.21.3"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-description = "A native WhatsApp client built with Rust and egui"
-homepage = "https://zapfast.rocks"
-repository = "https://github.com/crmne/zapfast"
+description = "Ruangin: a native WhatsApp client for Windows, built on ZapFast (Rust and egui)"
+homepage = "https://github.com/hermadha/ruangin"
+repository = "https://github.com/hermadha/ruangin"
 keywords = ["whatsapp", "chat", "egui", "messaging"]
 categories = ["gui"]
 
@@ -15,7 +17,7 @@ name = "zapfast"
 path = "src/lib.rs"
 
 [[bin]]
-name = "zapfast"
+name = "ruangin"
 path = "src/main.rs"
 
 [dependencies]
