@@ -32,7 +32,11 @@ runs:
     - name: LLVM C++ library (Linux)
       if: runner.os == 'Linux'
       shell: bash
-      run: sudo apt-get install -y --no-install-recommends libc++-dev libc++abi-dev
+      run: |
+        sudo apt-get install -y --no-install-recommends libc++-dev libc++abi-dev libzstd-dev
+        ls /usr/lib/$(gcc -print-multiarch)/ | grep -E "jitterentropy|zstd" || true
+        # Ubuntu's static libcrypto needs these too.
+        echo "RUANGIN_TDLIB_LIBS=zstd jitterentropy" >> "$GITHUB_ENV"
 
     - name: Build TDLib (Linux)
       if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
@@ -79,7 +83,7 @@ runs:
         Copy-Item "$vcpkg\installed\$triplet\lib\*.lib" "$env:PREFIX\lib\"
         Get-ChildItem "$env:PREFIX\lib" | Select-Object -ExpandProperty Name
 
-    # vcpkg names its static zlib zs.lib; tdlib-rs asks for zlib.lib.
+    # vcpkg names its static zlib libzs.lib; tdlib-rs asks for zlib.lib.
     - name: zlib name (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
@@ -87,8 +91,10 @@ runs:
         PREFIX: ${{ steps.path.outputs.path }}
       run: |
         $lib = Join-Path $env:PREFIX 'lib'
-        if (-not (Test-Path "$lib\zlib.lib") -and (Test-Path "$lib\zs.lib")) {
-          Copy-Item "$lib\zs.lib" "$lib\zlib.lib"
+        foreach ($name in 'zs.lib', 'libzs.lib', 'zlibstatic.lib') {
+          if (-not (Test-Path "$lib\zlib.lib") -and (Test-Path "$lib\$name")) {
+            Copy-Item "$lib\$name" "$lib\zlib.lib"
+          }
         }
         Get-ChildItem $lib -Filter '*.lib' | Select-Object -ExpandProperty Name
 
