@@ -818,10 +818,22 @@ impl Settings {
     }
 }
 
-/// Preferences that belong to one WhatsApp account.
+/// Which network an account speaks. Every account made before Telegram
+/// support is a WhatsApp one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    #[default]
+    WhatsApp,
+    Telegram,
+}
+
+/// Preferences that belong to one account.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccountSettings {
+    /// WhatsApp or Telegram, fixed when the account is added.
+    pub network: Network,
     pub send_read_receipts: bool,
     pub send_typing: bool,
     #[serde(alias = "auto_download_images")]
@@ -848,6 +860,7 @@ pub struct AccountSettings {
 impl Default for AccountSettings {
     fn default() -> Self {
         Self {
+            network: Network::WhatsApp,
             send_read_receipts: true,
             send_typing: true,
             auto_download: true,
@@ -866,6 +879,7 @@ impl Default for AccountSettings {
 impl AccountSettings {
     pub fn from_legacy(settings: &Settings) -> Self {
         Self {
+            network: Network::WhatsApp,
             send_read_receipts: settings.send_read_receipts,
             send_typing: settings.send_typing,
             auto_download: settings.auto_download,

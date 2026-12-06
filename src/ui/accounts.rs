@@ -170,6 +170,14 @@ fn menu(app: &mut App, button: &egui::Response) {
             ) {
                 app.actions.push(Action::AddAccount);
             }
+            if widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Send),
+                &gettext(app.locale, "Add Telegram account"),
+            ) {
+                app.actions.push(Action::AddTelegramAccount);
+            }
         });
 }
 

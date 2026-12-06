@@ -108,8 +108,10 @@ pub enum ChatKind {
 impl ChatKind {
     pub fn from_id(id: &str) -> Self {
         match id.rsplit('@').next() {
-            Some("g.us") => Self::Group,
-            Some("newsletter") | Some("broadcast") => Self::Broadcast,
+            Some("g.us") | Some(crate::telegram::GROUP) => Self::Group,
+            Some("newsletter") | Some("broadcast") | Some(crate::telegram::CHANNEL) => {
+                Self::Broadcast
+            }
             _ => Self::Direct,
         }
     }
@@ -3424,6 +3426,10 @@ pub enum Action {
     CycleAccount(i8),
     /// Starts linking another number beside the ones already here.
     AddAccount,
+    /// Starts logging in to a Telegram account beside the ones here.
+    AddTelegramAccount,
+    /// Answers a Telegram login's cloud password step.
+    SubmitTelegramPassword(crate::telegram::Password),
     /// Leaves an account being added before it was linked.
     CancelAddAccount,
     /// Unlinks an account and deletes what is stored here for it.

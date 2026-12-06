@@ -1961,6 +1961,51 @@ msgstr "Putuskan tautan komputer ini"
 msgid "Add account"
 msgstr "Tambah akun"
 
+msgid "Add Telegram account"
+msgstr "Tambah akun Telegram"
+
+msgid "A native Telegram client."
+msgstr "Klien Telegram native."
+
+msgid "Connecting to Telegram…"
+msgstr "Menghubungkan ke Telegram…"
+
+msgid "Logged in. Waiting for your chats…"
+msgstr "Sudah masuk. Menunggu chat Anda…"
+
+msgid "Logged out. Requesting a new code…"
+msgstr "Sudah keluar. Meminta kode baru…"
+
+msgid "Waiting for a code from Telegram…"
+msgstr "Menunggu kode dari Telegram…"
+
+msgid "Unofficial Telegram client, made with Telegram's own TDLib."
+msgstr "Klien Telegram tidak resmi, dibuat dengan TDLib milik Telegram."
+
+msgid "Log in to Telegram"
+msgstr "Masuk ke Telegram"
+
+msgid "Open Telegram on your phone"
+msgstr "Buka Telegram di ponsel Anda"
+
+msgid "Go to Settings, then Devices"
+msgstr "Buka Pengaturan, lalu Perangkat"
+
+msgid "Tap Link Desktop Device and point the phone at this code"
+msgstr "Ketuk Tautkan Perangkat Desktop, lalu arahkan ponsel ke kode ini"
+
+msgid "Enter your Telegram password"
+msgstr "Masukkan kata sandi Telegram"
+
+msgid "This account has two-step verification. Enter its cloud password."
+msgstr "Akun ini memakai verifikasi dua langkah. Masukkan kata sandi cloud-nya."
+
+msgid "Hint: {hint}"
+msgstr "Petunjuk: {hint}"
+
+msgid "Log in"
+msgstr "Masuk"
+
 #: src/ui/settings.rs:791 src/ui/settings.rs:1704 src/ui/accounts.rs:377
 msgid "Remove this account"
 msgstr "Hapus akun ini"

@@ -289,7 +289,12 @@ impl Account {
             AccountSettings::default()
         };
         resolve_wallpaper_path(&dirs, &mut settings);
-        let backend = Backend::spawn(dirs.clone(), waker.clone());
+        let backend = match settings.network {
+            crate::settings::Network::WhatsApp => Backend::spawn(dirs.clone(), waker.clone()),
+            crate::settings::Network::Telegram => {
+                Backend::spawn_telegram(dirs.clone(), waker.clone())
+            }
+        };
         Ok(Self::new(id, dirs, settings, backend))
     }
 
@@ -302,6 +307,32 @@ impl Account {
         dirs.ensure()?;
         let (backend, events) = Backend::detached();
         Ok((Self::new(id, dirs, settings, backend), events))
+    }
+
+    /// A new account with these settings, started now and written with the
+    /// next settings save (the window's thread may not write files itself).
+    pub fn spawn_new(
+        app_dirs: &AppDirs,
+        id: AccountId,
+        settings: AccountSettings,
+        waker: &Waker,
+    ) -> std::io::Result<Self> {
+        let dirs = app_dirs.account(&id);
+        dirs.ensure()?;
+        let backend = match settings.network {
+            crate::settings::Network::WhatsApp => Backend::spawn(dirs.clone(), waker.clone()),
+            crate::settings::Network::Telegram => {
+                Backend::spawn_telegram(dirs.clone(), waker.clone())
+            }
+        };
+        let mut account = Self::new(id, dirs, settings, backend);
+        account.settings_dirty = true;
+        Ok(account)
+    }
+
+    /// Whether this is a Telegram account rather than a WhatsApp one.
+    pub fn is_telegram(&self) -> bool {
+        self.settings.network == crate::settings::Network::Telegram
     }
 
     /// Whether the device has linked data, including while offline.

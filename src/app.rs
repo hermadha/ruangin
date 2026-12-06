@@ -2075,15 +2075,27 @@ impl App {
         self.pending_follow = None;
     }
 
-    fn add_account(&mut self) {
+    fn add_account(&mut self, network: crate::settings::Network) {
         let id = self.roster.allocate();
+        let settings = crate::settings::AccountSettings {
+            network,
+            ..Default::default()
+        };
         let account = if self
             .accounts
             .iter()
             .all(|account| account.backend.is_offline())
         {
-            match Account::detached(&self.dirs, id, crate::settings::AccountSettings::default()) {
+            match Account::detached(&self.dirs, id, settings) {
                 Ok((account, _)) => account,
+                Err(error) => {
+                    self.toast_error(format!("Could not add an account: {error}"));
+                    return;
+                }
+            }
+        } else if network == crate::settings::Network::Telegram {
+            match Account::spawn_new(&self.dirs, id, settings, &self.waker) {
+                Ok(account) => account,
                 Err(error) => {
                     self.toast_error(format!("Could not add an account: {error}"));
                     return;
@@ -2151,6 +2163,9 @@ impl App {
         // The key outlives the archive only by mistake: forget it once the
         // archive is gone, never before.
         let key = crate::archive::archive_key_identity(&dirs.archive_db()).ok();
+        // A Telegram account's TDLib database has a key of its own.
+        let telegram_db = dirs.state.join("telegram").join("td.binlog");
+        let telegram_key = crate::archive::archive_key_identity(&telegram_db).ok();
         let state_error = std::fs::remove_dir_all(&dirs.state).err();
         let cache_error = std::fs::remove_dir_all(&dirs.cache)
             .err()
@@ -2161,6 +2176,13 @@ impl App {
             && let Err(error) = crate::archive::forget_archive_key(&identity)
         {
             log::warn!("could not delete a removed account's archive key: {error:#}");
+        }
+        if let Some(identity) = telegram_key
+            && !telegram_db.exists()
+            && cfg!(not(test))
+            && let Err(error) = crate::archive::forget_archive_key(&identity)
+        {
+            log::warn!("could not delete a removed account's Telegram key: {error:#}");
         }
         self.accounts.remove(index);
         if index < self.active {
@@ -10082,7 +10104,11 @@ impl App {
             Action::CloseWindow => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::SwitchAccount(id) => self.switch_account(&id),
             Action::CycleAccount(step) => self.cycle_account(step, Instant::now()),
-            Action::AddAccount => self.add_account(),
+            Action::AddAccount => self.add_account(crate::settings::Network::WhatsApp),
+            Action::AddTelegramAccount => self.add_account(crate::settings::Network::Telegram),
+            Action::SubmitTelegramPassword(password) => {
+                self.backend.send(Command::TelegramPassword(password));
+            }
             Action::CancelAddAccount => {
                 // Back to the account the window showed before; leaving an
                 // unlinked new account removes it.

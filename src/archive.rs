@@ -19,6 +19,13 @@ pub use calls::CALL_LOG_LIMIT;
 mod drafts;
 mod encryption;
 pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key};
+
+/// A random 32-byte key for another encrypted store in an account's folder
+/// (a Telegram account's TDLib database at `path`), kept in the OS keyring
+/// the way the archive's is and forgotten the same way.
+pub fn database_key(path: &Path) -> anyhow::Result<zeroize::Zeroizing<[u8; 32]>> {
+    encryption::key_for(path)
+}
 mod favorites;
 pub use favorites::Favorite;
 mod labels;

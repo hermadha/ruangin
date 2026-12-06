@@ -3337,6 +3337,24 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     pairing_phone: None,
                 };
             }
+            // A Telegram account's login: its QR code, then its password.
+            "telegram-login" => {
+                unlink(app);
+                app.account_mut().settings.network = crate::settings::Network::Telegram;
+                app.link = LinkStatus::Unlinked {
+                    qr: Some("tg://login?token=UnVhbmdpbkRlbW9Ub2tlbg".into()),
+                    pair_code: None,
+                    pairing_phone: None,
+                };
+            }
+            "telegram-password" => {
+                unlink(app);
+                app.account_mut().settings.network = crate::settings::Network::Telegram;
+                app.link = LinkStatus::Password {
+                    hint: "kucing".into(),
+                    error: Some("That password is not right.".into()),
+                };
+            }
             "pair" => {
                 unlink(app);
                 app.link = LinkStatus::Unlinked {
@@ -9874,7 +9892,13 @@ mod tests {
             apply_flags(&mut app, Some(page));
             render(&mut app, &ctx);
         }
-        for page in ["login", "pair", "phone"] {
+        for page in [
+            "login",
+            "pair",
+            "phone",
+            "telegram-login",
+            "telegram-password",
+        ] {
             let mut app = self::app();
             apply_flags(&mut app, Some(page));
             render(&mut app, &ctx);

@@ -9014,6 +9014,8 @@ impl Worker {
                 self.start_bot().await;
             }
             Command::Shutdown => {}
+            // Only a Telegram account's login asks for a password.
+            Command::TelegramPassword(_) => {}
             Command::OlderSent {
                 chat,
                 serial,

@@ -5252,6 +5252,10 @@ pub fn edge_scroll(pointer: f32, top: f32, bottom: f32) -> f32 {
 /// (`calls::GROUP_CALLS_ENABLED`). Never the chat with ourselves, a channel or
 /// a broadcast list.
 pub(crate) fn callable(chat: &crate::model::Chat, me: Option<&str>) -> bool {
+    // Telegram calls are not handled here: they ring on the phone.
+    if crate::telegram::is_telegram_chat(&chat.id) {
+        return false;
+    }
     match chat.kind {
         crate::model::ChatKind::Direct => me != Some(chat.id.as_str()),
         crate::model::ChatKind::Group => crate::calls::group_calls_enabled(),

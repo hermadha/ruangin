@@ -9,6 +9,16 @@ use crate::qr::Qr;
 use crate::theme::{self, Icon};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    if app.is_telegram() {
+        card(
+            app,
+            ui,
+            "login",
+            &crate::i18n::gettext(app.locale, "A native Telegram client."),
+            telegram_body,
+        );
+        return;
+    }
     card(
         app,
         ui,
@@ -16,6 +26,185 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         &crate::i18n::gettext(app.locale, "A native WhatsApp client."),
         body,
     );
+}
+
+/// A Telegram account's login: a QR code the phone's Telegram scans
+/// (Settings, Devices, Link Desktop Device), then the cloud password when
+/// the account has one.
+fn telegram_body(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    match app.link.clone() {
+        LinkStatus::Starting | LinkStatus::Connecting => {
+            busy(
+                ui,
+                palette.accent,
+                &crate::i18n::gettext(locale, "Connecting to Telegram…"),
+            );
+        }
+        LinkStatus::Connected | LinkStatus::Disconnected { .. } => {
+            busy(
+                ui,
+                palette.accent,
+                &crate::i18n::gettext(locale, "Logged in. Waiting for your chats…"),
+            );
+        }
+        LinkStatus::LoggedOut => {
+            busy(
+                ui,
+                palette.accent,
+                &crate::i18n::gettext(locale, "Logged out. Requesting a new code…"),
+            );
+        }
+        LinkStatus::Failed(message) => {
+            theme::icon(ui, Icon::CircleAlert, 28.0, palette.danger);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(message)
+                        .font(theme::regular(13.5))
+                        .color(palette.danger),
+                )
+                .wrap(),
+            );
+            ui.add_space(12.0);
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(locale, "Try again"),
+                true,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::Reconnect);
+            }
+        }
+        LinkStatus::Unlinked { qr: Some(link), .. } => telegram_qr_view(app, ui, &link),
+        LinkStatus::Unlinked { .. } => {
+            busy(
+                ui,
+                palette.accent,
+                &crate::i18n::gettext(locale, "Waiting for a code from Telegram…"),
+            );
+        }
+        LinkStatus::Password { hint, error } => {
+            password_view(app, ui, &hint, error.as_deref());
+        }
+    }
+    super::accounts::login_choices(app, ui);
+    ui.add_space(18.0);
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            locale,
+            "Unofficial Telegram client, made with Telegram's own TDLib.",
+        ),
+        theme::regular(11.5),
+        palette.dim,
+    );
+}
+
+fn telegram_qr_view(app: &mut App, ui: &mut egui::Ui, link: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    theme::text(
+        ui,
+        crate::i18n::gettext(locale, "Log in to Telegram"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    let side = 260.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::hover());
+    match Qr::encode(link) {
+        Some(qr) => qr.paint(ui, rect, egui::Color32::BLACK, egui::Color32::WHITE),
+        None => {
+            ui.painter().rect_filled(rect, 8.0, palette.surface);
+            theme::paint_icon(ui, Icon::CircleAlert, rect, 32.0, palette.danger);
+        }
+    }
+    ui.add_space(4.0);
+    let step1 = crate::i18n::gettext(locale, "Open Telegram on your phone");
+    let step2 = crate::i18n::gettext(locale, "Go to Settings, then Devices");
+    let step3 = crate::i18n::gettext(
+        locale,
+        "Tap Link Desktop Device and point the phone at this code",
+    );
+    let steps = [&step1, &step2, &step3];
+    for (index, step) in steps.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            theme::text(
+                ui,
+                format!("{}.", index + 1),
+                theme::semibold(13.0),
+                palette.accent,
+            );
+            theme::text(ui, step.as_ref(), theme::regular(13.0), palette.secondary);
+        });
+    }
+}
+
+/// The cloud password step. The typed password lives only in this field
+/// until it is sent, and the field is emptied when it is.
+fn password_view(app: &mut App, ui: &mut egui::Ui, hint: &str, error: Option<&str>) {
+    let palette = app.palette;
+    let locale = app.locale;
+    theme::icon(ui, Icon::Lock, 28.0, palette.accent);
+    theme::text(
+        ui,
+        crate::i18n::gettext(locale, "Enter your Telegram password"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            locale,
+            "This account has two-step verification. Enter its cloud password.",
+        ),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    if !hint.is_empty() {
+        let line = crate::i18n::gettext(locale, "Hint: {hint}").replace("{hint}", hint);
+        theme::text(ui, line, theme::regular(13.0), palette.secondary);
+    }
+    ui.add_space(6.0);
+    let id = ui.id().with("telegram-password");
+    let mut text = ui
+        .ctx()
+        .data_mut(|data| data.get_temp::<String>(id))
+        .unwrap_or_default();
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut text)
+            .password(true)
+            .desired_width(260.0)
+            .hint_text(crate::i18n::gettext(locale, "Password").into_owned()),
+    );
+    let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    if let Some(error) = error {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(error)
+                    .font(theme::regular(13.0))
+                    .color(palette.danger),
+            )
+            .wrap(),
+        );
+    }
+    ui.add_space(8.0);
+    let clicked = theme::pill_button(
+        ui,
+        &palette,
+        &crate::i18n::gettext(locale, "Log in"),
+        !text.is_empty(),
+    )
+    .clicked();
+    if (entered || clicked) && !text.is_empty() {
+        app.actions.push(Action::SubmitTelegramPassword(
+            crate::telegram::Password::new(std::mem::take(&mut text)),
+        ));
+    }
+    ui.ctx().data_mut(|data| data.insert_temp(id, text));
 }
 
 /// The centred card of the linking and lock screens: the logo, the name,
@@ -154,6 +343,8 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         }
+        // Only Telegram logins ask for a password.
+        LinkStatus::Password { .. } => {}
         LinkStatus::Unlinked {
             qr,
             pair_code,

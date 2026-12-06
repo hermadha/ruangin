@@ -589,7 +589,11 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
         LinkStatus::Connected => return,
         LinkStatus::Starting | LinkStatus::Connecting => (
             Icon::Refresh,
-            crate::i18n::gettext(app.locale, "Connecting to WhatsApp…").into_owned(),
+            if app.is_telegram() {
+                crate::i18n::gettext(app.locale, "Connecting to Telegram…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Connecting to WhatsApp…").into_owned()
+            },
             palette.secondary,
             false,
             None,
@@ -609,7 +613,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             true,
             None,
         ),
-        LinkStatus::Unlinked { .. } | LinkStatus::LoggedOut => (
+        LinkStatus::Unlinked { .. } | LinkStatus::LoggedOut | LinkStatus::Password { .. } => (
             Icon::Smartphone,
             crate::i18n::gettext(app.locale, "Not linked to a phone").into_owned(),
             palette.warning,

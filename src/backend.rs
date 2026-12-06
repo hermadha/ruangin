@@ -52,6 +52,12 @@ pub enum LinkStatus {
     /// Device unlinked by the phone.
     LoggedOut,
     Failed(String),
+    /// A Telegram login waits for the account's cloud password (two-step
+    /// verification); `error` is the last attempt's refusal.
+    Password {
+        hint: String,
+        error: Option<String>,
+    },
 }
 
 impl LinkStatus {
@@ -69,6 +75,7 @@ impl LinkStatus {
             Self::Disconnected { .. } => "disconnected",
             Self::LoggedOut => "logged out",
             Self::Failed(_) => "failed",
+            Self::Password { .. } => "password",
         }
     }
 }
@@ -995,6 +1002,8 @@ pub enum Command {
         success: bool,
     },
     PairWithPhone(String),
+    /// A Telegram account's cloud password, for [`LinkStatus::Password`].
+    TelegramPassword(crate::telegram::Password),
     /// Unlinks the device remotely and locally.
     Unlink,
     /// Unlinks this account and deletes its local folders.
@@ -1803,6 +1812,45 @@ impl Backend {
                 runtime.shutdown_timeout(Duration::from_secs(3));
             })
             .expect("unable to start the backend thread");
+
+        Self {
+            startup: Some(startup),
+            commands: command_tx,
+            events: event_rx,
+            thread: Some(thread),
+            offline: false,
+            #[cfg(any(test, feature = "demo"))]
+            demo_commands: None,
+            #[cfg(any(test, feature = "demo"))]
+            demo_events: None,
+            #[cfg(any(test, feature = "demo"))]
+            demo_waker: Waker::default(),
+        }
+    }
+
+    /// A Telegram account's backend: TDLib on a runtime of its own, speaking
+    /// the same commands and events (see [`crate::telegram`]).
+    pub fn spawn_telegram(dirs: AccountDirs, waker: Waker) -> Self {
+        let (command_tx, command_rx) = mpsc::unbounded_channel();
+        let (event_tx, event_rx) = std::sync::mpsc::channel();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("ruangin-telegram")
+            .enable_all()
+            .build()
+            .expect("unable to start the async runtime");
+        let (startup, started) = tokio::sync::oneshot::channel();
+        let thread = std::thread::Builder::new()
+            .name("ruangin-telegram".to_string())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    if started.await.is_ok() {
+                        crate::telegram::run(dirs, event_tx, command_rx, waker).await;
+                    }
+                });
+                runtime.shutdown_timeout(Duration::from_secs(3));
+            })
+            .expect("unable to start the Telegram thread");
 
         Self {
             startup: Some(startup),
