@@ -25,7 +25,14 @@ runs:
       with:
         path: ${{ steps.path.outputs.path }}
         # Bump the last part when the recipe below changes.
-        key: tdlib-11e254af695060d8890024dd7faa1cc2d6685ef8-${{ runner.os }}-${{ runner.arch }}-r1
+        key: tdlib-11e254af695060d8890024dd7faa1cc2d6685ef8-${{ runner.os }}-${{ runner.arch }}-${{ runner.os == 'Linux' && 'r2' || 'r1' }}
+
+    # tdlib-rs links a static TDLib against LLVM's C++ library on Linux, so
+    # TDLib is built with it and every link needs it.
+    - name: LLVM C++ library (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get install -y --no-install-recommends libc++-dev libc++abi-dev
 
     - name: Build TDLib (Linux)
       if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
@@ -38,7 +45,7 @@ runs:
         git clone --filter=blob:none https://github.com/tdlib/td.git "$RUNNER_TEMP/td"
         cd "$RUNNER_TEMP/td"
         git checkout 11e254af695060d8890024dd7faa1cc2d6685ef8
-        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX"
+        CC=clang CXX=clang++ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-stdlib=libc++" -DCMAKE_INSTALL_PREFIX="$PREFIX"
         cmake --build build --target install --parallel
         # tdlib-rs links these by name from the TDLib folder.
         multiarch=$(gcc -print-multiarch)
@@ -71,6 +78,19 @@ runs:
         # tdlib-rs links libssl, libcrypto and zlib from the TDLib folder.
         Copy-Item "$vcpkg\installed\$triplet\lib\*.lib" "$env:PREFIX\lib\"
         Get-ChildItem "$env:PREFIX\lib" | Select-Object -ExpandProperty Name
+
+    # vcpkg names its static zlib zs.lib; tdlib-rs asks for zlib.lib.
+    - name: zlib name (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        PREFIX: ${{ steps.path.outputs.path }}
+      run: |
+        $lib = Join-Path $env:PREFIX 'lib'
+        if (-not (Test-Path "$lib\zlib.lib") -and (Test-Path "$lib\zs.lib")) {
+          Copy-Item "$lib\zs.lib" "$lib\zlib.lib"
+        }
+        Get-ChildItem $lib -Filter '*.lib' | Select-Object -ExpandProperty Name
 
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
