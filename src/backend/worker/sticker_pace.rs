@@ -76,6 +76,26 @@ pub(super) fn rate_limited(error: &str) -> bool {
     error.contains("rate-overlimit") || error.contains("code=429") || error.contains("status: 429")
 }
 
+/// Why a sticker download failed, for the log: a kind, never the error's own
+/// text, which can carry the media URL and its token.
+pub(super) fn reason(error: &str) -> &'static str {
+    let lower = error.to_ascii_lowercase();
+    if rate_limited(error) {
+        "rate limited"
+    } else if gone(error) {
+        "gone from the servers"
+    } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("deadline")
+    {
+        "timed out"
+    } else if lower.contains("too large") || lower.contains("exceeds") {
+        "too large"
+    } else if lower.contains("hash") || lower.contains("mac") || lower.contains("decrypt") {
+        "could not be verified"
+    } else {
+        "other error"
+    }
+}
+
 /// Whether a download error means the file is gone from the servers, so
 /// asking again soon cannot help.
 pub(super) fn gone(error: &str) -> bool {
@@ -131,5 +151,19 @@ mod tests {
             "received a server error response: code=429, text='rate-overlimit'"
         ));
         assert!(!rate_limited("Download failed with status: 403"));
+    }
+
+    #[test]
+    fn failures_are_logged_by_kind_only() {
+        assert_eq!(
+            reason("Download failed with status: 404"),
+            "gone from the servers"
+        );
+        assert_eq!(reason("code=429, text='rate-overlimit'"), "rate limited");
+        assert_eq!(reason("the download timed out"), "timed out");
+        assert_eq!(
+            reason("https://mmg.whatsapp.net/v/t62?oh=secret failed"),
+            "other error"
+        );
     }
 }

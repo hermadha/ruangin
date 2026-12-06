@@ -114,8 +114,13 @@ attach the archive, keys, or full logs from older releases.
 ## Settings
 
 Changes on the Settings page are saved to `settings.json` immediately. The
-search field at the top (`Ctrl+F`, Command+F on macOS) finds a setting by its
-name or description, in the interface language or in English.
+page has two tabs: **App** holds Ruangin's own settings (appearance, sounds,
+the app lock, updates, the proxy, downloads), and **This account** holds the
+settings of the account on screen (its profile, desktop notifications,
+automatic downloads, read receipts and privacy, storage). Switch accounts
+with your picture at the bottom left to see another's. The search field at
+the top (`Ctrl+F`, Command+F on macOS) looks through both tabs, finding a
+setting by its name or description, in the interface language or in English.
 
 **Appearance**
 
@@ -240,9 +245,11 @@ name or description, in the interface language or in English.
   not bring it back. On macOS this is a login item under System Settings >
   General > Login Items, which macOS may ask you to allow there; inside a
   Flatpak the desktop's background portal asks first.
-- **Check for updates**: ask GitHub once a day whether a newer release exists.
-- **Download updates automatically**: download and verify a new release in the
-  background; restarting stays your choice. Package managers and Flatpak update
+- **Check for updates**: ask GitHub at start and every six hours whether a
+  newer release exists. A new release is announced once with a desktop
+  notification; clicking it shows the update.
+- **Download updates automatically** (on by default): download and verify a
+  new release in the background; restarting stays your choice. Package managers and Flatpak update
   ZapFast themselves.
 - **Proxy**: for the WhatsApp connection, media, profile pictures, GIF search,
   Signal sticker imports, link previews for the messages you write, and update
@@ -310,8 +317,9 @@ opens the other.
 
 ## Updates
 
-With **Check for updates** on, ZapFast asks GitHub once a day for a newer
-release. **Update** in the banner downloads and verifies it, and **Restart to
+With **Check for updates** on, Ruangin asks GitHub at start and every six
+hours for a newer release, whichever account is on screen, and announces each
+new version once with a desktop notification. **Update** in the banner downloads and verifies it, and **Restart to
 update** installs it when convenient. Downloads are checked against the
 release's SHA-256 checksums, whose manifest must carry a valid Ed25519
 publisher signature; a missing or invalid signature stops the update. The

@@ -168,6 +168,16 @@ impl ScrollRoute {
 const COMPOSING_TIMEOUT: Duration = Duration::from_secs(4);
 /// How long an info toast stays, including its fade.
 pub const INFO_TOAST_LIFETIME: Duration = Duration::from_millis(3200);
+/// Accounts of one network (WhatsApp or Telegram) one Ruangin holds.
+pub const ACCOUNTS_PER_NETWORK: usize = 3;
+
+/// Whether accounts on `networks` leave room for another on `network`.
+pub fn has_room_for(
+    networks: impl IntoIterator<Item = crate::settings::Network>,
+    network: crate::settings::Network,
+) -> bool {
+    networks.into_iter().filter(|each| *each == network).count() < ACCOUNTS_PER_NETWORK
+}
 /// Error toasts kept on screen at once; older ones give way to newer ones.
 const MAX_ERROR_TOASTS: usize = 3;
 /// Typing-state timeout when no stop event arrives.
@@ -847,6 +857,9 @@ pub struct App {
     pub focus_search: bool,
     /// What the Settings page is filtered by.
     pub settings_search: String,
+    /// Settings shows the account on screen's own settings rather than
+    /// Ruangin's (a view flag, like the search).
+    pub settings_account_tab: bool,
     pub focus_settings_search: bool,
     pub quit_requested: bool,
     pub window_focused: bool,
@@ -1753,6 +1766,7 @@ impl App {
             focus_composer: false,
             focus_search: false,
             settings_search: String::new(),
+            settings_account_tab: false,
             focus_settings_search: false,
             quit_requested: false,
             window_focused: false,
@@ -1838,6 +1852,15 @@ impl App {
     /// window names which one it shows.
     pub fn has_several_accounts(&self) -> bool {
         self.accounts.len() >= 2
+    }
+
+    /// Whether another account on `network` may be added. Accounts already
+    /// past the limit (from before it) stay; only adding stops.
+    pub fn can_add_account(&self, network: crate::settings::Network) -> bool {
+        has_room_for(
+            self.accounts.iter().map(|account| account.settings.network),
+            network,
+        )
     }
 
     /// Unread chats across every account, for the taskbar and the tray. A
@@ -2076,6 +2099,16 @@ impl App {
     }
 
     fn add_account(&mut self, network: crate::settings::Network) {
+        if !self.can_add_account(network) {
+            self.toast_error(
+                crate::i18n::gettext(
+                    self.locale,
+                    "Ruangin holds up to {count} accounts of each kind.",
+                )
+                .replace("{count}", &ACCOUNTS_PER_NETWORK.to_string()),
+            );
+            return;
+        }
         let id = self.roster.allocate();
         let settings = crate::settings::AccountSettings {
             network,
@@ -2521,6 +2554,14 @@ impl App {
                 .unwrap_or_else(|p| p.into_inner()),
         );
         for target in opened {
+            // The update's notification shows the update, never a chat.
+            if target.chat == crate::notify::UPDATE_TARGET {
+                if !self.app_lock.is_locked() {
+                    self.actions.push(Action::ShowUpdate);
+                }
+                self.actions.push(Action::ShowWindow);
+                continue;
+            }
             // Behind the app lock nothing changes yet: the message, with its
             // account, opens once unlocked.
             if self.app_lock.is_locked() {
@@ -4923,6 +4964,7 @@ impl App {
                 if self.update.as_ref() != Some(&notice) {
                     self.toast(format!("Ruangin {} is available", notice.version));
                 }
+                self.announce_update(&notice.version);
                 self.update = Some(notice);
             }
             Event::UpdateSupport(result) => {
@@ -7027,7 +7069,7 @@ impl App {
             && !self.backend.is_offline()
             && self
                 .last_update_check
-                .is_none_or(|at| at.elapsed() >= crate::updates::CHECK_INTERVAL)
+                .is_none_or(|at| at.elapsed() >= crate::updates::CHECK_EVERY)
         {
             self.last_update_check = Some(now);
             self.backend.send(Command::CheckForUpdates);
@@ -7070,6 +7112,38 @@ impl App {
                     .any(|row| row.id == *id && row.expires_at > stamp)
             });
         }
+    }
+
+    /// A desktop notification for a newer release, once per version: the
+    /// version announced is remembered across restarts, so a copy that is not
+    /// updated yet does not say it again at every start.
+    fn announce_update(&mut self, version: &str) {
+        if self.settings.update_announced.as_deref() == Some(version) {
+            return;
+        }
+        self.settings.update_announced = Some(version.to_owned());
+        self.mark_settings_dirty();
+        if !self.settings.notifications {
+            return;
+        }
+        let title = crate::i18n::gettext(self.locale, "Ruangin {version} is available")
+            .replace("{version}", version);
+        let body = crate::i18n::gettext(self.locale, "Click to see the update.").into_owned();
+        let waker = self.waker.clone();
+        self.notifications.show(
+            title,
+            body,
+            None,
+            crate::settings::NotificationSound::None,
+            crate::notify::NotificationTarget {
+                account: self.account().id.clone(),
+                chat: crate::notify::UPDATE_TARGET.to_owned(),
+                message: None,
+            },
+            std::sync::Arc::clone(&self.notification_opens),
+            move || waker.wake(),
+            false,
+        );
     }
 
     fn inspect_update(&mut self) {
@@ -19010,6 +19084,76 @@ mod tests {
             app.palette,
             Palette::light(),
             "no picture came: applied anyway"
+        );
+    }
+
+    #[test]
+    fn each_network_holds_three_accounts_at_most() {
+        use crate::settings::Network::{Telegram, WhatsApp};
+        assert!(has_room_for([], WhatsApp));
+        assert!(has_room_for([WhatsApp, WhatsApp, Telegram], WhatsApp));
+        assert!(!has_room_for([WhatsApp, WhatsApp, WhatsApp], WhatsApp));
+        assert!(
+            has_room_for([WhatsApp, WhatsApp, WhatsApp], Telegram),
+            "the networks count apart"
+        );
+        assert!(!has_room_for([Telegram; 4], Telegram), "past the limit");
+        let app = app();
+        assert!(app.can_add_account(WhatsApp) && app.can_add_account(Telegram));
+    }
+
+    #[test]
+    fn a_new_release_is_announced_once_per_version() {
+        let mut app = app();
+        let available = |app: &mut App, version: &str| {
+            app.apply_backend_event(
+                Event::UpdateAvailable {
+                    version: version.into(),
+                    url: "https://github.com/hermadha/ruangin/releases/latest".into(),
+                },
+                true,
+            );
+        };
+        available(&mut app, "99.0.0");
+        assert_eq!(app.notifications.shown.len(), 1);
+        assert_eq!(app.settings.update_announced.as_deref(), Some("99.0.0"));
+        available(&mut app, "99.0.0");
+        assert_eq!(app.notifications.shown.len(), 1, "announced once");
+        // After a restart the release is found again, and stays quiet.
+        app.update = None;
+        available(&mut app, "99.0.0");
+        assert_eq!(
+            app.notifications.shown.len(),
+            1,
+            "not again at the next start"
+        );
+        available(&mut app, "99.1.0");
+        assert_eq!(
+            app.notifications.shown.len(),
+            2,
+            "a newer release is announced"
+        );
+
+        // Its click shows the update, not a chat.
+        app.actions.clear();
+        app.notification_opens
+            .lock()
+            .unwrap()
+            .push(crate::notify::NotificationTarget {
+                account: app.account().id.clone(),
+                chat: crate::notify::UPDATE_TARGET.into(),
+                message: None,
+            });
+        app.handle_notification_opens();
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::ShowUpdate))
+        );
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenMessage { .. } | Action::ReturnToCall))
         );
     }
 

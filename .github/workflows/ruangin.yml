@@ -40,7 +40,7 @@ jobs:
       - name: Tangkapan layar demo
         run: |
           mkdir -p shots
-          for page in chat chat,light empty settings login pair about info telegram-login telegram-password; do
+          for page in chat chat,light empty settings settings-account login pair about info telegram-login telegram-password; do
             name=$(echo "$page" | tr ',' '-')
             xvfb-run -a -s "-screen 0 1400x900x24" \
               target/debug/ruangin --demo-page "$page" --demo-titlebar \

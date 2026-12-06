@@ -2618,6 +2618,11 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.scroll_to_bottom = true;
             }
             "settings" => app.page = Page::Settings,
+            // The account on screen's own settings, the second tab.
+            "settings-account" => {
+                app.page = Page::Settings;
+                app.settings_account_tab = true;
+            }
             choice if choice.starts_with("settings-search=") => {
                 app.page = Page::Settings;
                 app.settings_search = choice["settings-search=".len()..].to_owned();
@@ -9713,6 +9718,7 @@ mod tests {
             "disappearing-saving-group",
             "disappearing-readonly-group",
             "settings",
+            "settings-account",
             "settings-search=Notifications",
             "settings-search=System",
             "settings-search=Storage",
@@ -17931,7 +17937,7 @@ mod tests {
         );
     }
 
-    /// Our avatar opens the accounts and "Add account", nothing else: the
+    /// Our avatar opens the accounts and the ways to add one, nothing else: the
     /// settings have their own button beside it. With one number that is how
     /// a second one is added.
     #[test]
@@ -17967,7 +17973,14 @@ mod tests {
                 .filter_map(|(_, node)| node.label().map(str::to_owned))
                 .collect();
         }
-        assert!(labels.contains(&"Add account".to_owned()), "{labels:?}");
+        assert!(
+            labels.contains(&"Add WhatsApp account".to_owned()),
+            "{labels:?}"
+        );
+        assert!(
+            labels.contains(&"Add Telegram account".to_owned()),
+            "{labels:?}"
+        );
         let name = app.account().display_label(app.locale);
         assert!(
             labels.iter().any(|label| label.starts_with(&name)),

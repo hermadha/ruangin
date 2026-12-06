@@ -7,6 +7,7 @@ use egui::{Align2, CornerRadius, Rect, Sense, Vec2, pos2, vec2};
 use crate::app::App;
 use crate::i18n::gettext;
 use crate::model::{AccountId, Action};
+use crate::settings::Network;
 use crate::theme::{self, Icon};
 
 use super::widgets;
@@ -108,13 +109,24 @@ fn entries(app: &mut App) -> Vec<Entry> {
             let me = account.me.clone().unwrap_or_default();
             let picture = (!me.is_empty()).then(|| account.avatar(&me)).flatten();
             let name = account.display_label(locale);
-            let detail = if account.is_linked() {
+            let status = if account.is_linked() {
                 account
                     .phone()
                     .filter(|phone| *phone != name)
                     .unwrap_or_default()
             } else {
                 gettext(locale, "Not linked").into_owned()
+            };
+            // Which network, so two accounts with one name stay apart.
+            let network = if account.is_telegram() {
+                "Telegram"
+            } else {
+                "WhatsApp"
+            };
+            let detail = if status.is_empty() {
+                network.to_owned()
+            } else {
+                format!("{network} · {status}")
             };
             Entry {
                 id: account.id.clone(),
@@ -162,20 +174,26 @@ fn menu(app: &mut App, button: &egui::Response) {
                 }
             }
             widgets::menu_separator(ui, &palette);
-            if widgets::menu_item(
-                ui,
-                &palette,
-                Some(Icon::Plus),
-                &gettext(app.locale, "Add account"),
-            ) {
+            let full = gettext(app.locale, "{count} at most")
+                .replace("{count}", &crate::app::ACCOUNTS_PER_NETWORK.to_string());
+            let whatsapp = app.can_add_account(Network::WhatsApp);
+            let label = gettext(app.locale, "Add WhatsApp account");
+            let label = if whatsapp {
+                label.into_owned()
+            } else {
+                format!("{label} ({full})")
+            };
+            if widgets::menu_item_enabled(ui, &palette, Some(Icon::Plus), &label, whatsapp) {
                 app.actions.push(Action::AddAccount);
             }
-            if widgets::menu_item(
-                ui,
-                &palette,
-                Some(Icon::Send),
-                &gettext(app.locale, "Add Telegram account"),
-            ) {
+            let telegram = app.can_add_account(Network::Telegram);
+            let label = gettext(app.locale, "Add Telegram account");
+            let label = if telegram {
+                label.into_owned()
+            } else {
+                format!("{label} ({full})")
+            };
+            if widgets::menu_item_enabled(ui, &palette, Some(Icon::Send), &label, telegram) {
                 app.actions.push(Action::AddTelegramAccount);
             }
         });

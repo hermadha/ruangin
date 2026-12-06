@@ -22,6 +22,7 @@ mod read_sync;
 pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
+pub(crate) mod updating;
 mod worker;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
 
@@ -600,6 +601,10 @@ pub enum Command {
     FirstNamesRecovered {
         complete: bool,
     },
+    /// Internal: names the server gave for chats that had none, as
+    /// `(chat id, name)`: AI bots' profile names and businesses' verified
+    /// names.
+    MissingNamesFound(Vec<(String, String)>),
     /// Internal: the one-time replay of the phone's stars, for those made
     /// before Ruangin followed them, finished.
     StarsRecovered {

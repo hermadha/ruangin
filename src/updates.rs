@@ -6,9 +6,13 @@
 //! Ruangin keeps its names, its key, its proxy and its interface.
 
 pub use fastframe_update::{
-    CHECK_INTERVAL, DownloadState, Installation, Kind, Prepared, Release, Source, Unsupported,
-    Updater,
+    DownloadState, Installation, Kind, Prepared, Release, Source, Unsupported, Updater,
 };
+
+/// How often a running Ruangin asks GitHub for a newer release, besides once
+/// at start. fastframe-update's own interval is a day, which a copy left
+/// running for weeks turns into a late warning.
+pub const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
 use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
 
 /// Ruangin's releases on GitHub, signed with Ruangin's own key.

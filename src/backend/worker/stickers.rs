@@ -1943,4 +1943,23 @@ mod tests {
             "HTTP 410 for <link>"
         );
     }
+
+    #[test]
+    fn failed_stickers_are_tried_again_after_a_rest() {
+        let (mut worker, _events, _commands, _wa) = super::super::receipt_tests::worker();
+        let now = std::time::Instant::now();
+        worker.forgive_sticker_failures(now);
+        worker.sticker_failed.insert("hash".into());
+        worker
+            .sticker_download_failed
+            .insert(("chat@s.whatsapp.net".into(), "id".into()));
+        worker.forgive_sticker_failures(now + std::time::Duration::from_secs(30));
+        assert!(
+            worker.sticker_failed.contains("hash"),
+            "too soon to ask again"
+        );
+        worker.forgive_sticker_failures(now + super::super::STICKER_RETRY_AFTER);
+        assert!(worker.sticker_failed.is_empty());
+        assert!(worker.sticker_download_failed.is_empty());
+    }
 }

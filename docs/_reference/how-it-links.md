@@ -55,8 +55,11 @@ CDN when you import a Signal sticker pack. While you write a link in a new text
 message, it also contacts that link's site, and whichever site the page names
 for its picture, to build a [preview](/using-zapfast/#writing). It has no
 telemetry. It also asks
-`api.github.com` once a day whether a newer release exists; you can turn this
-off in Settings. Downloading an update fetches release files from GitHub.
+`api.github.com` at start and every six hours whether a newer release exists;
+you can turn this off in Settings. Downloading an update fetches release files
+from GitHub. For a chat with no name at all (an AI bot, or a business behind a
+privacy id), it asks WhatsApp once per connection for the bot's profile name
+or the business's verified name, as WhatsApp's own apps do.
 
 Unlinking from Settings tells the phone to forget the device and deletes
 the local archive and caches.

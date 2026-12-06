@@ -503,7 +503,7 @@ pub struct Settings {
     /// Proxy for WhatsApp, media, and updates, such as
     /// `socks5h://127.0.0.1:9050`. Empty follows `ALL_PROXY` / `HTTPS_PROXY`.
     pub proxy: String,
-    /// Ask GitHub once a day whether a newer release exists.
+    /// Ask GitHub every few hours whether a newer release exists.
     pub check_for_updates: bool,
     /// Download verified updates in the background; restarting remains explicit.
     pub download_updates_automatically: bool,
@@ -528,6 +528,9 @@ pub struct Settings {
     pub chat_lock_code_hash: Option<String>,
     /// The one-time locked-chat code hint has been opened.
     pub chat_lock_hint_dismissed: bool,
+    /// The newest release a desktop notification has announced, so each
+    /// version is announced once.
+    pub update_announced: Option<String>,
     /// Salted, slow verifier of the app lock password
     /// ([`crate::app_lock::verifier`]); `None` leaves the app lock off.
     pub app_lock_hash: Option<String>,
@@ -589,7 +592,7 @@ impl Default for Settings {
             keep_chats_archived: true,
             proxy: String::new(),
             check_for_updates: true,
-            download_updates_automatically: false,
+            download_updates_automatically: true,
             save_contacts_to_phone: true,
             voice_speed: 1.0,
             pause_other_media: true,
@@ -598,6 +601,7 @@ impl Default for Settings {
             chat_lock_code: None,
             chat_lock_code_hash: None,
             chat_lock_hint_dismissed: false,
+            update_announced: None,
             app_lock_hash: None,
             app_lock_after: AutoLock::default(),
             window_width: None,
@@ -614,7 +618,9 @@ impl Default for Settings {
 ///
 /// 1. The wallpaper colours that were the defaults (Beige, and Black in dark
 ///    mode) become [`WallpaperColor::Theme`], the new default.
-pub const SETTINGS_VERSION: u32 = 1;
+/// 2. Verified updates download in the background, the new default, so a
+///    release only waits for a restart.
+pub const SETTINGS_VERSION: u32 = 2;
 
 /// Optional build-time GIPHY key from `ZAPFAST_GIPHY_KEY`.
 /// The previous name remains accepted for existing build setups.
@@ -753,6 +759,10 @@ impl Settings {
             if self.dark_wallpaper_color == WallpaperColor::Black {
                 self.dark_wallpaper_color = WallpaperColor::Theme;
             }
+        }
+        if self.version < 2 {
+            // Every older file stores the old default, off.
+            self.download_updates_automatically = true;
         }
         self.version = self.version.max(SETTINGS_VERSION);
     }
@@ -1097,7 +1107,7 @@ mod tests {
         assert_eq!(parsed.theme, ThemeChoice::Light);
         assert!(parsed.enter_sends);
         assert!(parsed.check_for_updates);
-        assert!(!parsed.download_updates_automatically);
+        assert!(parsed.download_updates_automatically);
         assert!(parsed.show_wallpaper);
         assert_eq!(parsed.wallpaper_color, WallpaperColor::Theme);
         assert!(parsed.pause_other_media);
@@ -1384,6 +1394,13 @@ mod tests {
             load_from(r#"{"wallpaper_color":"beige","dark_wallpaper_color":"tiber"}"#);
         assert_eq!(settings.wallpaper_color, WallpaperColor::Theme);
         assert_eq!(settings.dark_wallpaper_color, WallpaperColor::Tiber);
+
+        // Older files stored automatic downloads off, the old default; they
+        // move to the new one once, and a later choice sticks.
+        let (settings, _) = load_from(r#"{"version":1,"download_updates_automatically":false}"#);
+        assert!(settings.download_updates_automatically);
+        let (settings, _) = load_from(r#"{"version":2,"download_updates_automatically":false}"#);
+        assert!(!settings.download_updates_automatically);
 
         // Once migrated, choosing Beige or Black again sticks.
         let (settings, _) =

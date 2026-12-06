@@ -56,6 +56,7 @@ mod interactive;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
+mod missing_names;
 mod new_group;
 mod poll_history;
 mod polls;
@@ -96,6 +97,11 @@ const THUMBNAIL_SIDE: u32 = 96;
 const PROFILE_PICTURE_SIDE: u32 = 640;
 /// Sticker download batch size for the picker.
 const STICKER_FETCH_LIMIT: usize = 40;
+/// How long a sticker the picker failed to fetch rests before opening the
+/// picker asks for it again. Failures were kept for the whole session, so a
+/// sticker that missed once (a timeout, a dropped link) never showed until
+/// Ruangin restarted.
+const STICKER_RETRY_AFTER: Duration = Duration::from_secs(2 * 60);
 /// Picker stickers that arrive between two refreshes of its shelves while
 /// more are still on their way. The backlog is paced, two at a time and
 /// slower after a rate limit, so waiting for all of it left the shelves
@@ -1068,6 +1074,7 @@ pub async fn run(
         sticker_pace: Default::default(),
         sticker_failed: HashSet::new(),
         sticker_download_failed: HashSet::new(),
+        sticker_failures_forgiven: None,
         sticker_resume: false,
         sticker_clicked: HashSet::new(),
         sticker_retried: HashSet::new(),
@@ -1078,6 +1085,7 @@ pub async fn run(
         favorites_recovering: false,
         first_names_recovered,
         first_names_recovering: false,
+        missing_names_asked: false,
         stars_recovered,
         stars_recovering: false,
         downloads: HashSet::new(),
@@ -1210,6 +1218,7 @@ pub async fn run(
                 worker.expire_older_requests();
                 worker.retry_avatars();
                 worker.pump_group_info();
+                worker.ask_missing_names();
                 worker.pump_favorite_stickers();
                 worker.resume_sticker_fetches();
                 worker.pump_read_sync();
@@ -1683,6 +1692,9 @@ struct Worker {
     /// Chat stickers whose picker download failed this session, not asked
     /// again.
     sticker_download_failed: HashSet<(ChatId, String)>,
+    /// When the picker last forgot the failures above, so opening it after
+    /// [`STICKER_RETRY_AFTER`] tries them again.
+    sticker_failures_forgiven: Option<Instant>,
     /// The server paused picker downloads with some left to fetch; the tick
     /// fetches them once the pause is over.
     sticker_resume: bool,
@@ -1706,6 +1718,9 @@ struct Worker {
     first_names_recovered: bool,
     /// That replay is running.
     first_names_recovering: bool,
+    /// This connection asked the server for nameless chats' names
+    /// (`missing_names`).
+    missing_names_asked: bool,
     /// The phone's stars from before Ruangin followed them were replayed.
     stars_recovered: bool,
     /// That replay is running.
@@ -4204,6 +4219,7 @@ impl Worker {
                 self.fetch_missing_favorites();
                 self.recover_favorites();
                 self.recover_first_names();
+                self.missing_names_asked = false;
                 self.recover_stars();
                 self.recover_link_previews();
                 let _ = self.archive.retry_poll_votes();
@@ -5185,7 +5201,7 @@ impl Worker {
         } else {
             self.canonical(&info.source.sender)
         };
-        let push_name = (!info.push_name.is_empty()).then(|| info.push_name.clone());
+        let push_name = missing_names::sender_name(info);
         let base = message.get_base_message();
         // Our phone's reaction to a contact's list message names the list,
         // and the message is in the chat with them.
@@ -5931,7 +5947,7 @@ impl Worker {
         {
             return;
         }
-        let push_name = (!info.push_name.is_empty()).then(|| info.push_name.clone());
+        let push_name = missing_names::sender_name(info);
         let list = received_through_list(&info.source);
         let sender = if from_me {
             self.me()
@@ -7741,6 +7757,7 @@ impl Worker {
             Command::FavoriteFetched { hash, result } => self.favorite_fetched(&hash, result),
             Command::FavoritesRecovered { complete } => self.favorites_recovered(complete),
             Command::FirstNamesRecovered { complete } => self.first_names_recovered(complete),
+            Command::MissingNamesFound(names) => self.missing_names_found(names),
             Command::StarsRecovered { complete } => self.stars_recovered(complete),
             Command::ImportStickerUrl { url } => {
                 let commands = self.commands.clone();
@@ -8506,70 +8523,11 @@ impl Worker {
                 });
                 self.emit(Event::InviteJoined { code, result });
             }
-            Command::InspectUpdate => {
-                let events = self.events.clone();
-                let waker = self.waker.clone();
-                tokio::task::spawn_blocking(move || {
-                    let result = crate::updates::updater()
-                        .map_err(|error| format!("{error:#}"))
-                        .and_then(|updater| {
-                            updater.installation().map_err(|reason| reason.to_string())
-                        });
-                    let _ = events.send(Event::UpdateSupport(result));
-                    waker.wake();
-                });
-            }
-            Command::DownloadUpdate { release, source } => {
-                let events = self.events.clone();
-                let waker = self.waker.clone();
-                tokio::task::spawn_blocking(move || {
-                    let result = crate::updates::updater()
-                        .and_then(|updater| {
-                            updater
-                                .with_source(source)
-                                .download(&release, |received, total| {
-                                    let _ = events.send(Event::UpdateProgress { received, total });
-                                    waker.wake();
-                                })
-                        })
-                        .map(Box::new)
-                        .map_err(|error| format!("{error:#}"));
-                    let _ = events.send(Event::UpdateDownloaded(result));
-                    waker.wake();
-                });
-            }
-            Command::InstallUpdate {
-                prepared,
-                arguments,
-            } => {
-                let events = self.events.clone();
-                let waker = self.waker.clone();
-                tokio::task::spawn_blocking(move || {
-                    let result = crate::updates::updater()
-                        .and_then(|updater| updater.handoff(*prepared, arguments))
-                        .map_err(|error| format!("{error:#}"));
-                    let _ = events.send(Event::UpdateInstalling(result));
-                    waker.wake();
-                });
-            }
-            Command::CheckForUpdates => {
-                let events = self.events.clone();
-                let waker = self.waker.clone();
-                tokio::task::spawn_blocking(move || {
-                    match crate::updates::updater().and_then(|updater| updater.check()) {
-                        Ok(Some(release)) => {
-                            let _ = events.send(Event::UpdateAvailable {
-                                version: release.version,
-                                url: release.url,
-                            });
-                            waker.wake();
-                        }
-                        Ok(None) => log::debug!("this is the newest release"),
-                        Err(error) => {
-                            log::debug!("could not check for a newer release: {error:#}")
-                        }
-                    }
-                });
+            command @ (Command::InspectUpdate
+            | Command::DownloadUpdate { .. }
+            | Command::InstallUpdate { .. }
+            | Command::CheckForUpdates) => {
+                let _ = super::updating::handle(command, &self.events, &self.waker);
             }
             Command::GifResults {
                 query,
@@ -8620,6 +8578,7 @@ impl Worker {
                 }
             }
             Command::RecentStickers => {
+                self.forgive_sticker_failures(Instant::now());
                 self.fetch_missing_stickers();
                 self.emit_stickers();
             }
@@ -8636,8 +8595,11 @@ impl Worker {
                         self.sticker_pace.limited(Instant::now());
                         self.sticker_resume = true;
                     }
-                    Err(_error) => {
-                        log::warn!("could not fetch a sticker");
+                    Err(error) => {
+                        log::warn!(
+                            "could not fetch a recent sticker: {}",
+                            sticker_pace::reason(error)
+                        );
                         self.sticker_failed.insert(hash);
                     }
                 }
@@ -10652,6 +10614,10 @@ impl Worker {
                 self.fetch_missing_stickers();
                 return;
             } else {
+                log::warn!(
+                    "could not fetch a chat sticker for the picker: {}",
+                    sticker_pace::reason(error)
+                );
                 self.sticker_download_failed.insert(key);
             }
         }
@@ -10706,6 +10672,24 @@ impl Worker {
     /// share one limit.
     fn picker_downloads(&self) -> usize {
         self.sticker_fetches.len() + self.sticker_downloads.len()
+    }
+
+    /// Forgets the picker's failed stickers when they have rested long
+    /// enough, so opening the picker asks for them again, still paced.
+    fn forgive_sticker_failures(&mut self, now: Instant) {
+        if self
+            .sticker_failures_forgiven
+            .is_some_and(|at| now.duration_since(at) < STICKER_RETRY_AFTER)
+        {
+            return;
+        }
+        self.sticker_failures_forgiven = Some(now);
+        let failed = self.sticker_failed.len() + self.sticker_download_failed.len();
+        if failed > 0 {
+            log::info!("trying {failed} stickers that failed before again");
+        }
+        self.sticker_failed.clear();
+        self.sticker_download_failed.clear();
     }
 
     /// Fetches the stickers a rate limit left behind, once its pause is over.
@@ -20452,6 +20436,7 @@ mod receipt_tests {
             sticker_pace: Default::default(),
             sticker_failed: HashSet::new(),
             sticker_download_failed: HashSet::new(),
+            sticker_failures_forgiven: None,
             sticker_resume: false,
             sticker_clicked: HashSet::new(),
             sticker_retried: HashSet::new(),
@@ -20462,6 +20447,7 @@ mod receipt_tests {
             favorites_recovering: false,
             first_names_recovered: true,
             first_names_recovering: false,
+            missing_names_asked: false,
             stars_recovered: true,
             stars_recovering: false,
             downloads: HashSet::new(),

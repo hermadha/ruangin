@@ -110,6 +110,9 @@ enum Control {
 struct Section {
     title: Text,
     entries: Vec<(Row, Control)>,
+    /// Whether it belongs to the account on screen (the "This account" tab)
+    /// rather than to Ruangin as a whole (the "App" tab).
+    account: bool,
 }
 
 impl Section {
@@ -117,6 +120,15 @@ impl Section {
         Self {
             title,
             entries: Vec::new(),
+            account: false,
+        }
+    }
+
+    /// A section of the account on screen's own settings.
+    fn for_account(title: Text) -> Self {
+        Self {
+            account: true,
+            ..Self::new(title)
         }
     }
 
@@ -277,8 +289,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     search(app, ui);
                     ui.add_space(6.0);
                     let filter = Filter::new(&app.settings_search);
+                    // A search looks through both tabs; without one, the tab
+                    // chosen decides which settings show.
+                    if filter.is_empty() {
+                        scope_tabs(app, ui);
+                    }
                     let mut found = false;
                     for section in sections(app) {
+                        if filter.is_empty() && section.account != app.settings_account_tab {
+                            continue;
+                        }
                         found |= section.show(ui, app, &filter);
                     }
                     if !found {
@@ -295,6 +315,64 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             );
             ui.add_space(TOP_MARGIN);
         });
+}
+
+/// The two tabs over the settings: Ruangin's own, and the account on
+/// screen's, which name the account and its network, and say that switching
+/// accounts (the avatar at the foot of the rail) shows another's.
+fn scope_tabs(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let tabs = [
+            (false, crate::i18n::gettext(locale, "App").into_owned()),
+            (
+                true,
+                crate::i18n::gettext(locale, "This account").into_owned(),
+            ),
+        ];
+        for (account, label) in tabs {
+            let selected = app.settings_account_tab == account;
+            let response = theme::pill_button(ui, &palette, &label, selected);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::SelectableLabel,
+                    ui.is_enabled(),
+                    selected,
+                    &label,
+                )
+            });
+            if response.clicked() {
+                app.settings_account_tab = account;
+            }
+        }
+    });
+    if app.settings_account_tab {
+        let network = if app.is_telegram() {
+            "Telegram"
+        } else {
+            "WhatsApp"
+        };
+        let name = app.account().display_label(locale);
+        ui.add_space(10.0);
+        theme::text(
+            ui,
+            format!("{network} · {name}"),
+            theme::semibold(14.0),
+            palette.text,
+        );
+        theme::paragraph(
+            ui,
+            crate::i18n::gettext(
+                locale,
+                "These settings are for this account only. Switch accounts with your picture at the bottom left.",
+            ),
+            theme::regular(12.5),
+            palette.secondary,
+        );
+    }
+    ui.add_space(4.0);
 }
 
 /// Widest the settings column grows.
@@ -338,6 +416,9 @@ fn search(app: &mut App, ui: &mut egui::Ui) {
 fn sections(app: &App) -> Vec<Section> {
     let locale = app.locale;
     let palette = app.palette;
+    // Telegram accounts have no phone to ask, no receipts setting and no
+    // WhatsApp privacy or archive: those rows are WhatsApp's alone.
+    let whatsapp = !app.is_telegram();
 
     let mut appearance = Section::new(translated(locale, "Appearance"));
     let status = app
@@ -431,7 +512,8 @@ fn sections(app: &App) -> Vec<Section> {
         keyed(translated(locale, "When off, Ctrl+Enter sends.")),
         |settings| &mut settings.enter_sends,
     );
-    chats.account_toggle(
+    let mut account_chats = Section::for_account(translated(locale, "Chats"));
+    account_chats.account_toggle(
         translated(locale, "Download files automatically"),
         translated(
             locale,
@@ -439,14 +521,16 @@ fn sections(app: &App) -> Vec<Section> {
         ),
         |settings| &mut settings.auto_download,
     );
-    chats.account_toggle(
-        translated(locale, "Fetch older history"),
-        translated(
-            locale,
-            "Asks your phone in the background for older messages in the open, pinned and ten most recent chats.",
-        ),
-        |settings| &mut settings.history_prefetch,
-    );
+    if whatsapp {
+        account_chats.account_toggle(
+            translated(locale, "Fetch older history"),
+            translated(
+                locale,
+                "Asks your phone in the background for older messages in the open, pinned and ten most recent chats.",
+            ),
+            |settings| &mut settings.history_prefetch,
+        );
+    }
     // macOS has no public API to pause other apps' media.
     if crate::media_pause::SUPPORTED {
         chats.toggle(
@@ -514,8 +598,8 @@ fn sections(app: &App) -> Vec<Section> {
         },
     );
 
-    let mut notifications = Section::new(translated(locale, "Notifications"));
-    notifications.account_toggle(
+    let mut account_notifications = Section::for_account(translated(locale, "Notifications"));
+    account_notifications.account_toggle(
         translated(locale, "Desktop notifications"),
         translated(
             locale,
@@ -523,7 +607,8 @@ fn sections(app: &App) -> Vec<Section> {
         ),
         |settings| &mut settings.notifications,
     );
-    if app.account().settings.notifications {
+    let mut notifications = Section::new(translated(locale, "Notifications"));
+    {
         let (title, description) = sound_text(locale, false);
         notifications.toggle(
             translated(locale, "Show message content in notifications"),
@@ -531,7 +616,7 @@ fn sections(app: &App) -> Vec<Section> {
             |settings| &mut settings.notification_content,
         );
         notifications.row(title, description, |ui, app| sound_control(ui, app, false));
-        notifications.row(
+        account_notifications.row(
             translated(locale, "Limit repeat notifications"),
             translated(
                 locale,
@@ -572,97 +657,28 @@ fn sections(app: &App) -> Vec<Section> {
         notifications.row(title, description, |ui, app| sound_control(ui, app, true));
     }
 
-    let mut privacy = Section::new(translated(locale, "Privacy"));
-    let receipts_note = if app.account_receipts_off {
-        translated(locale, "Off for your account, so only groups get them.")
-    } else {
-        translated(locale, "Let people see when you read their messages.")
-    };
-    privacy.account_toggle(
-        translated(locale, "Send read receipts"),
-        receipts_note,
-        |settings| &mut settings.send_read_receipts,
-    );
+    let mut security = Section::new(translated(locale, "Security"));
+    app_lock_rows(app, &mut security);
+    let mut privacy = Section::for_account(translated(locale, "Privacy"));
+    if whatsapp {
+        let receipts_note = if app.account_receipts_off {
+            translated(locale, "Off for your account, so only groups get them.")
+        } else {
+            translated(locale, "Let people see when you read their messages.")
+        };
+        privacy.account_toggle(
+            translated(locale, "Send read receipts"),
+            receipts_note,
+            |settings| &mut settings.send_read_receipts,
+        );
+    }
     privacy.account_toggle(
         translated(locale, "Show when you are typing"),
         "",
         |settings| &mut settings.send_typing,
     );
-    app_lock_rows(app, &mut privacy);
-    privacy.row(
-        translated(locale, "Blocked contacts"),
-        "",
-        move |ui, app| {
-            if theme::pill_button(
-                ui,
-                &app.palette,
-                &crate::i18n::gettext(locale, "Manage"),
-                false,
-            )
-            .clicked()
-            {
-                app.actions
-                    .push(Action::ShowDialog(Dialog::BlockedContacts));
-            }
-        },
-    );
-    // The account values live on the phone: they are shown once fetched and
-    // edited only while connected with a fresh snapshot.
-    let editable = app.is_connected() && app.account_privacy.editable();
-    let note = if app.account_privacy.fetch_failed {
-        Some(crate::i18n::gettext(
-            locale,
-            "Could not load your account privacy. Trying again when Ruangin reconnects.",
-        ))
-    } else if !app.is_connected() {
-        Some(crate::i18n::gettext(
-            locale,
-            "Connect to WhatsApp to change your account privacy.",
-        ))
-    } else if !app.account_privacy.loaded {
-        Some(crate::i18n::gettext(
-            locale,
-            "Loading your account privacy…",
-        ))
-    } else {
-        None
-    };
-    if let Some(note) = note {
-        privacy.block(Vec::new(), move |ui, _app| {
-            widgets::rich_text(ui, &note, theme::regular(12.5), palette.secondary);
-            ui.add_space(10.0);
-        });
-    }
-    for kind in PrivacyKind::ALL {
-        let Some(current) = app.account_privacy.get(kind) else {
-            continue;
-        };
-        let title = Text {
-            shown: kind.label(locale),
-            source: kind.label(Locale::English),
-        };
-        let mut description = Text {
-            shown: kind.hint(locale),
-            source: kind.hint(Locale::English),
-        };
-        // The people an Except list leaves out are chosen on the phone.
-        if current == PrivacyChoice::Except {
-            let note = translated(locale, "Change who is excluded on your phone.");
-            let join = |hint: &str, note: &str| {
-                if hint.is_empty() {
-                    note.to_owned()
-                } else {
-                    format!("{hint} {note}")
-                }
-            };
-            description = Text {
-                shown: join(&description.shown, &note.shown).into(),
-                source: join(&description.source, &note.source).into(),
-            };
-        }
-        privacy.row(title, description, move |ui, app| {
-            ui.add_enabled_ui(editable, |ui| privacy_control(ui, app, kind));
-        });
+    if whatsapp {
+        privacy_rows(app, &mut privacy);
     }
 
     let mut system = Section::new(translated(locale, "System"));
@@ -713,7 +729,7 @@ fn sections(app: &App) -> Vec<Section> {
         translated(locale, "Check for updates"),
         translated(
             locale,
-            "Asks GitHub once a day, sending only the Ruangin version.",
+            "Asks GitHub every six hours, sending only the Ruangin version.",
         ),
         |settings| &mut settings.check_for_updates,
     );
@@ -790,7 +806,7 @@ fn sections(app: &App) -> Vec<Section> {
         },
     );
 
-    let mut account_section = Section::new(translated(locale, "Account"));
+    let mut account_section = Section::for_account(translated(locale, "Account"));
     account_section.block(
         vec![
             translated(locale, "Your name"),
@@ -800,7 +816,6 @@ fn sections(app: &App) -> Vec<Section> {
             },
             translated(locale, "Change profile picture"),
             translated(locale, "Unlink this computer"),
-            translated(locale, "Add account"),
             translated(locale, "Remove this account"),
         ],
         |ui, app| account(app, ui),
@@ -808,22 +823,31 @@ fn sections(app: &App) -> Vec<Section> {
 
     let mut files = Section::new(translated(locale, "Files"));
     // The account on screen: each number keeps its own archive and media.
+    let mut storage = Section::for_account(translated(locale, "Files"));
     let state = app.account().dirs.state.clone();
     let open_folder = crate::i18n::gettext(locale, "Open folder");
-    files.row(
-        translated(locale, "Message archive"),
-        app.account().dirs.archive_db().display().to_string(),
-        {
-            let open_folder = open_folder.clone();
-            move |ui, app| {
-                if theme::soft_button(ui, &palette, Some(Icon::ExternalLink), &open_folder, false)
+    if whatsapp {
+        storage.row(
+            translated(locale, "Message archive"),
+            app.account().dirs.archive_db().display().to_string(),
+            {
+                let open_folder = open_folder.clone();
+                move |ui, app| {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::ExternalLink),
+                        &open_folder,
+                        false,
+                    )
                     .clicked()
-                {
-                    app.actions.push(Action::OpenFolder(state));
+                    {
+                        app.actions.push(Action::OpenFolder(state));
+                    }
                 }
-            }
-        },
-    );
+            },
+        );
+    }
     let custom = app.settings.download_folder.clone();
     let media = custom
         .clone()
@@ -863,7 +887,7 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
-    files.block(
+    storage.block(
         vec![
             translated(locale, "Storage used"),
             translated(locale, "Media cache"),
@@ -896,24 +920,108 @@ fn sections(app: &App) -> Vec<Section> {
 
     let mut about_section = Section::new(translated(locale, "About"));
     about_section.block(
-        vec![
-            "Ruangin".into(),
-            translated(locale, "Keyboard shortcuts"),
-            translated(locale, "Source code"),
-        ],
+        vec!["Ruangin".into(), translated(locale, "Keyboard shortcuts")],
         |ui, app| about(app, ui),
     );
 
     vec![
+        // The App tab.
         appearance,
         chats,
         notifications,
-        privacy,
+        security,
         system,
-        account_section,
         files,
         about_section,
+        // The This account tab.
+        account_section,
+        account_chats,
+        account_notifications,
+        privacy,
+        storage,
     ]
+}
+
+/// The WhatsApp account's privacy: blocked contacts, and the choices kept on
+/// the phone (last seen, profile picture, about, groups, …).
+fn privacy_rows(app: &App, privacy: &mut Section) {
+    let locale = app.locale;
+    let palette = app.palette;
+    privacy.row(
+        translated(locale, "Blocked contacts"),
+        "",
+        move |ui, app| {
+            if theme::pill_button(
+                ui,
+                &app.palette,
+                &crate::i18n::gettext(locale, "Manage"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions
+                    .push(Action::ShowDialog(Dialog::BlockedContacts));
+            }
+        },
+    );
+    // The account values live on the phone: they are shown once fetched and
+    // edited only while connected with a fresh snapshot.
+    let editable = app.is_connected() && app.account_privacy.editable();
+    let note = if app.account_privacy.fetch_failed {
+        Some(crate::i18n::gettext(
+            locale,
+            "Could not load your account privacy. Trying again when Ruangin reconnects.",
+        ))
+    } else if !app.is_connected() {
+        Some(crate::i18n::gettext(
+            locale,
+            "Connect to WhatsApp to change your account privacy.",
+        ))
+    } else if !app.account_privacy.loaded {
+        Some(crate::i18n::gettext(
+            locale,
+            "Loading your account privacy…",
+        ))
+    } else {
+        None
+    };
+    if let Some(note) = note {
+        privacy.block(Vec::new(), move |ui, _app| {
+            widgets::rich_text(ui, &note, theme::regular(12.5), palette.secondary);
+            ui.add_space(10.0);
+        });
+    }
+    for kind in PrivacyKind::ALL {
+        let Some(current) = app.account_privacy.get(kind) else {
+            continue;
+        };
+        let title = Text {
+            shown: kind.label(locale),
+            source: kind.label(Locale::English),
+        };
+        let mut description = Text {
+            shown: kind.hint(locale),
+            source: kind.hint(Locale::English),
+        };
+        // The people an Except list leaves out are chosen on the phone.
+        if current == PrivacyChoice::Except {
+            let note = translated(locale, "Change who is excluded on your phone.");
+            let join = |hint: &str, note: &str| {
+                if hint.is_empty() {
+                    note.to_owned()
+                } else {
+                    format!("{hint} {note}")
+                }
+            };
+            description = Text {
+                shown: join(&description.shown, &note.shown).into(),
+                source: join(&description.source, &note.source).into(),
+            };
+        }
+        privacy.row(title, description, move |ui, app| {
+            ui.add_enabled_ui(editable, |ui| privacy_control(ui, app, kind));
+        });
+    }
 }
 
 /// The app lock: a password, how long Ruangin may go unused, and the form
@@ -1641,6 +1749,8 @@ fn account(app: &mut App, ui: &mut egui::Ui) {
     let draft_id = ui.id().with("profile_draft");
     let mut draft: Option<(String, String)> = ui.data_mut(|data| data.get_temp(draft_id));
     let mut submitted = false;
+    // Ruangin edits a WhatsApp profile; a Telegram one is edited in Telegram.
+    let editable = !app.is_telegram();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
         let picture = app.avatar_full(&me).or_else(|| app.avatar(&me));
@@ -1657,6 +1767,7 @@ fn account(app: &mut App, ui: &mut egui::Ui) {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(change_picture.as_ref())
         .clicked()
+            && editable
         {
             app.actions.push(Action::PickProfilePicture);
         }
@@ -1688,15 +1799,16 @@ fn account(app: &mut App, ui: &mut egui::Ui) {
                     name.clone().into()
                 };
                 theme::text(ui, shown, theme::semibold(16.0), palette.text);
-                if theme::icon_button(
-                    ui,
-                    Icon::Pencil,
-                    15.0,
-                    palette.secondary,
-                    palette.text,
-                    &crate::i18n::gettext(app.locale, "Edit your name and About"),
-                )
-                .clicked()
+                if editable
+                    && theme::icon_button(
+                        ui,
+                        Icon::Pencil,
+                        15.0,
+                        palette.secondary,
+                        palette.text,
+                        &crate::i18n::gettext(app.locale, "Edit your name and About"),
+                    )
+                    .clicked()
                 {
                     draft = Some((name.clone(), app.me_about.clone().unwrap_or_default()));
                 }
@@ -1733,17 +1845,6 @@ fn account(app: &mut App, ui: &mut egui::Ui) {
             .clicked()
             {
                 app.actions.push(Action::ShowDialog(Dialog::ConfirmUnlink));
-            }
-            if theme::soft_button(
-                ui,
-                &palette,
-                Some(Icon::Plus),
-                &crate::i18n::gettext(app.locale, "Add account"),
-                false,
-            )
-            .clicked()
-            {
-                app.actions.push(Action::AddAccount);
             }
         });
     });
@@ -1864,24 +1965,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         {
             app.actions.push(Action::ShowDialog(Dialog::About));
         }
-        if theme::soft_button(
-            ui,
-            &palette,
-            Some(Icon::ExternalLink),
-            &crate::i18n::gettext(app.locale, "Source code"),
-            false,
-        )
-        .clicked()
-        {
-            app.actions
-                .push(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").to_owned()));
-        }
     });
-    ui.add_space(14.0);
-    if widgets::credit(ui, &palette, app.locale) {
-        app.actions
-            .push(Action::OpenUrl(widgets::AUTHOR_URL.to_owned()));
-    }
 }
 
 /// The Custom title bar switch. Turning it over replaces the window, so it

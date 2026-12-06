@@ -1238,9 +1238,9 @@ msgid "About"
 msgstr "Info"
 
 #: src/ui/dialogs.rs:1032
-#, fuzzy, rust-format
+#, rust-format
 msgid "Version {version}"
-msgstr "Perbarui ke {version}"
+msgstr "Versi {version}"
 
 #: src/ui/dialogs.rs:1042
 msgid ""
@@ -1894,8 +1894,8 @@ msgid "Check for updates"
 msgstr "Periksa pembaruan"
 
 #: src/ui/settings.rs:703
-msgid "Asks GitHub once a day, sending only the Ruangin version."
-msgstr "Memeriksa GitHub sekali sehari, hanya mengirimkan versi Ruangin."
+msgid "Asks GitHub every six hours, sending only the Ruangin version."
+msgstr "Memeriksa GitHub setiap enam jam, hanya mengirimkan versi Ruangin."
 
 #: src/ui/settings.rs:708
 msgid "Download updates automatically"
@@ -1963,6 +1963,33 @@ msgstr "Tambah akun"
 
 msgid "Add Telegram account"
 msgstr "Tambah akun Telegram"
+
+msgid "Add WhatsApp account"
+msgstr "Tambah akun WhatsApp"
+
+msgid "{count} at most"
+msgstr "maks. {count}"
+
+msgid "Ruangin holds up to {count} accounts of each kind."
+msgstr "Ruangin menampung paling banyak {count} akun untuk tiap jenis."
+
+msgid "App"
+msgstr "Aplikasi"
+
+msgid "A native WhatsApp and Telegram client. WhatsApp connects through whatsapp-rust, with messages end-to-end encrypted on this device; Telegram through Telegram's own TDLib."
+msgstr "Klien WhatsApp dan Telegram native. WhatsApp tersambung lewat whatsapp-rust, dengan pesan terenkripsi end-to-end di perangkat ini; Telegram lewat TDLib milik Telegram sendiri."
+
+msgid "Made with"
+msgstr "Dibuat dengan"
+
+msgid "This account"
+msgstr "Akun ini"
+
+msgid "Security"
+msgstr "Keamanan"
+
+msgid "These settings are for this account only. Switch accounts with your picture at the bottom left."
+msgstr "Pengaturan ini hanya untuk akun ini. Ganti akun lewat foto Anda di kiri bawah."
 
 msgid "A native Telegram client."
 msgstr "Klien Telegram native."
@@ -3676,7 +3703,10 @@ msgstr "Memuat riwayat chat"
 #: src/ui/mod.rs:579
 #, rust-format
 msgid "Ruangin {version} is available"
-msgstr ""
+msgstr "Ruangin {version} tersedia"
+
+msgid "Click to see the update."
+msgstr "Klik untuk melihat pembaruannya."
 
 #: src/ui/mod.rs:596
 #, rust-format

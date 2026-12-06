@@ -113,6 +113,9 @@ async fn unsupported(
         "This build of Ruangin cannot open Telegram accounts.".into(),
     )));
     while let Some(command) = commands.recv().await {
+        let Some(command) = crate::backend::updating::handle(command, &events, &waker) else {
+            continue;
+        };
         match command {
             Command::Shutdown => return,
             Command::RemoveAccount => {

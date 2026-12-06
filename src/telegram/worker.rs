@@ -768,6 +768,11 @@ impl Worker {
     // Commands
 
     async fn command(&mut self, command: Command) {
+        // Updates belong to the app, not to the account on screen.
+        let Some(command) = crate::backend::updating::handle(command, &self.events, &self.waker)
+        else {
+            return;
+        };
         match command {
             Command::LoadChat { chat, before } => self.load_chat(chat, before).await,
             // TDLib's history is the whole history: there is no phone to ask.

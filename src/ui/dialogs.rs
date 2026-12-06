@@ -1075,7 +1075,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         ui,
         crate::i18n::gettext(
             app.locale,
-            "A native WhatsApp client written in Rust with egui. It connects through whatsapp-rust. Messages are end-to-end encrypted on this device.",
+            "A native WhatsApp and Telegram client. WhatsApp connects through whatsapp-rust, with messages end-to-end encrypted on this device; Telegram through Telegram's own TDLib.",
         ),
         theme::regular(13.0),
         palette.text,
@@ -1091,29 +1091,23 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
     );
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if theme::link(
+        theme::text(
             ui,
-            crate::i18n::gettext(app.locale, "Source code"),
-            theme::medium(13.0),
-            palette.link,
-        )
-        .clicked()
-        {
-            app.actions
-                .push(Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").to_owned()));
-        }
-        theme::text(ui, "·", theme::regular(13.0), palette.dim);
+            crate::i18n::gettext(app.locale, "Made with"),
+            theme::regular(13.0),
+            palette.secondary,
+        );
         if theme::link(ui, "whatsapp-rust", theme::medium(13.0), palette.link).clicked() {
             app.actions.push(Action::OpenUrl(
                 "https://github.com/oxidezap/whatsapp-rust".to_owned(),
             ));
         }
+        theme::text(ui, "·", theme::regular(13.0), palette.dim);
+        if theme::link(ui, "TDLib", theme::medium(13.0), palette.link).clicked() {
+            app.actions
+                .push(Action::OpenUrl("https://github.com/tdlib/td".to_owned()));
+        }
     });
-    ui.add_space(4.0);
-    if super::widgets::credit(ui, &palette, app.locale) {
-        app.actions
-            .push(Action::OpenUrl(super::widgets::AUTHOR_URL.to_owned()));
-    }
 }
 
 /// Formats the localized singular or plural selected-message count.

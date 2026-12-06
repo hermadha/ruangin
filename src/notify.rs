@@ -31,6 +31,10 @@ pub struct NotificationTarget {
     pub message: Option<String>,
 }
 
+/// The chat a new release's notification names: no chat has it, and a click
+/// on it shows the update instead of opening anything.
+pub const UPDATE_TARGET: &str = "ruangin:update";
+
 /// The key a call's notification waits under, apart from the chat's message
 /// notifications: answering a call takes back its own notification and leaves
 /// a message that arrived meanwhile on the desktop.
