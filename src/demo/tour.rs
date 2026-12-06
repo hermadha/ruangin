@@ -1734,6 +1734,8 @@ mod tests {
         // rather than reading whatever this machine is set to.
         app.settings.interface_language = Some(crate::i18n::Locale::English);
         app.locale = crate::i18n::Locale::English;
+        // Privacy belongs to the account, so it lives on the account's tab.
+        app.settings_account_tab = true;
         let ctx = egui::Context::default();
         app.attach(&ctx);
         let mut tour = Tour::new(None, None);
