@@ -18,8 +18,10 @@ runs:
       shell: bash
       run: echo "path=${RUNNER_TEMP//\\//}/tdlib" >> "$GITHUB_OUTPUT"
 
+    # Restore and save apart, so a built TDLib is kept even when a later
+    # step of the job fails or the run is cancelled.
     - id: cache
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ steps.path.outputs.path }}
         # Bump the last part when the recipe below changes.
@@ -69,6 +71,12 @@ runs:
         # tdlib-rs links libssl, libcrypto and zlib from the TDLib folder.
         Copy-Item "$vcpkg\installed\$triplet\lib\*.lib" "$env:PREFIX\lib\"
         Get-ChildItem "$env:PREFIX\lib" | Select-Object -ExpandProperty Name
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.path.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
 
     - shell: bash
       run: echo "LOCAL_TDLIB_PATH=${{ steps.path.outputs.path }}" >> "$GITHUB_ENV"
