@@ -7,6 +7,8 @@
  *             Repo yang masih kosong diisi README.md lebih dulu, karena GitHub tidak bisa membuat rilis di repo kosong.
  *   generic : installer dan latest.yml dibangun di dist/, unggah keduanya ke folder URL tersebut.
  * Naikkan "version" di package.json sebelum merilis; aplikasi yang terpasang hanya memperbarui ke versi lebih tinggi.
+ * Jembatan 0.4.0 terbit sebagai draf: rilis Ruangin native (release.yml di main) membawa latest.yml yang
+ * menunjuk ke sini; setelah itu draf diterbitkan tanpa menjadi rilis terbaru (gh release edit --draft=false --latest=false).
  */
 const fs = require('fs');
 const path = require('path');
@@ -74,7 +76,7 @@ async function prepareGithub() {
     });
     if (put.status >= 300) fail(`Gagal membuat README.md (${put.status}): ${put.data.message || ''}`);
   }
-  args.push('--publish', 'always', '-c.publish.provider=github', `-c.publish.owner=${cfg.owner}`, `-c.publish.repo=${cfg.repo}`, '-c.publish.releaseType=release');
+  args.push('--publish', 'always', '-c.publish.provider=github', `-c.publish.owner=${cfg.owner}`, `-c.publish.repo=${cfg.repo}`, '-c.publish.releaseType=draft');
 }
 
 (async () => {

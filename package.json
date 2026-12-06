@@ -1,15 +1,15 @@
 {
   "name": "ruangin",
   "productName": "Ruangin",
-  "version": "0.3.6",
-  "description": "WhatsApp (ZapFast) dan Telegram dalam satu jendela native.",
-  "main": "src/main.js",
+  "version": "0.4.0",
+  "description": "Jembatan dari Ruangin Electron ke Ruangin native.",
+  "main": "src/bridge.js",
   "author": "Mas Aufar",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/bridge.test.js",
     "icon": "python3 build/make-icon.py",
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "node -r ./build/no-wine.js node_modules/electron-builder/cli.js --win nsis --x64",
@@ -24,21 +24,10 @@
       "output": "dist"
     },
     "files": [
-      "src/**/*",
+      "src/bridge.js",
+      "src/bridge-core.js",
       "build/icon.png",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "vendor/zapfast",
-        "to": "native/zapfast",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
-    "asarUnpack": [
-      "node_modules/koffi/**"
     ],
     "win": {
       "icon": "build/icon.ico",
