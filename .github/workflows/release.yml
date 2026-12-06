@@ -143,3 +143,28 @@ jobs:
             flags+=(--latest)
           fi
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${flags[@]}" dist/*
+      # Repo sumber akan dibuat privat, jadi updater membaca rilis dari repo
+      # publik hermadha/ruangin-releases. Token di sini perlu izin Contents:
+      # write pada repo itu saja (fine-grained PAT, secret
+      # RUANGIN_RELEASES_TOKEN). latest.yml tidak disalin: jalurnya menunjuk
+      # rilis jembatan yang hanya ada di repo sumber.
+      - name: Salin ke repo rilis publik
+        env:
+          GH_TOKEN: ${{ secrets.RUANGIN_RELEASES_TOKEN }}
+          RELEASES_REPO: hermadha/ruangin-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::RUANGIN_RELEASES_TOKEN belum diisi: rilis tidak disalin ke $RELEASES_REPO, dan pengguna tidak akan menerima pembaruan ini."
+            exit 0
+          fi
+          flags=(--title "Ruangin ${GITHUB_REF_NAME}" --notes-file release-notes.md --target main)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          else
+            flags+=(--latest)
+          fi
+          files=()
+          for file in dist/*; do
+            [ "$(basename "$file")" = latest.yml ] || files+=("$file")
+          done
+          gh release create "$GITHUB_REF_NAME" -R "$RELEASES_REPO" "${flags[@]}" "${files[@]}"

@@ -7,7 +7,7 @@
 <p align="center"><strong>WhatsApp di desktop, ringan dan cepat.</strong><br>Aplikasi WhatsApp native untuk Windows.</p>
 
 <p align="center">
-  <a href="https://github.com/hermadha/ruangin/releases/latest"><strong>Unduh</strong></a>
+  <a href="https://github.com/hermadha/ruangin-releases/releases/latest"><strong>Unduh</strong></a>
 </p>
 
 Ruangin adalah aplikasi WhatsApp native yang ditulis dengan Rust. Ia terhubung

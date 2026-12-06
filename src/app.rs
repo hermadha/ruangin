@@ -19109,7 +19109,7 @@ mod tests {
             app.apply_backend_event(
                 Event::UpdateAvailable {
                     version: version.into(),
-                    url: "https://github.com/hermadha/ruangin/releases/latest".into(),
+                    url: "https://github.com/hermadha/ruangin-releases/releases/latest".into(),
                 },
                 true,
             );

@@ -30,7 +30,7 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
     publisher_key: Some(include_str!("../assets/update-public-key.hex")),
     additional_publisher_keys: &[],
     ..UpdateConfig::new(
-        "hermadha/ruangin",
+        "hermadha/ruangin-releases",
         "Ruangin",
         "ruangin",
         env!("CARGO_PKG_VERSION"),
@@ -55,7 +55,7 @@ mod tests {
         CONFIG.validate().unwrap();
         assert_eq!(CONFIG.current_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(CONFIG.slug, "ruangin");
-        assert_eq!(CONFIG.repository, "hermadha/ruangin");
+        assert_eq!(CONFIG.repository, "hermadha/ruangin-releases");
     }
 
     #[test]
