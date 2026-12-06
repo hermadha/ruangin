@@ -427,9 +427,10 @@ impl Worker {
             }
             enums::AuthorizationState::WaitPassword(state) => {
                 self.password_hint = state.password_hint;
+                let error = self.password_error.take();
                 self.emit(Event::Link(LinkStatus::Password {
                     hint: self.password_hint.clone(),
-                    error: self.password_error.take(),
+                    error,
                 }));
             }
             enums::AuthorizationState::Ready => self.ready().await,
