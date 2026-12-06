@@ -2,7 +2,7 @@
 # The crate keeps ZapFast's name so merges from upstream stay simple; the app,
 # its executable and everything a user sees are Ruangin.
 name = "zapfast"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
