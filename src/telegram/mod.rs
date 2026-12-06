@@ -38,9 +38,11 @@ pub fn is_telegram_chat(id: &str) -> bool {
 /// TDLib's number behind a Telegram chat or person id.
 pub fn chat_number(id: &str) -> Option<i64> {
     let (number, server) = id.rsplit_once('@')?;
-    matches!(server, PERSON | GROUP | CHANNEL)
-        .then(|| number.parse().ok())
-        .flatten()
+    if matches!(server, PERSON | GROUP | CHANNEL) {
+        number.parse().ok()
+    } else {
+        None
+    }
 }
 
 /// The API id and hash this build was made with (from my.telegram.org),

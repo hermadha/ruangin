@@ -684,6 +684,9 @@ impl Worker {
 
     /// Our messages the other side has now read.
     fn read_by_them(&mut self, chat: i64, before: i64, now: i64) {
+        if now <= before {
+            return;
+        }
         let Some(messages) = self.messages.get(&chat) else {
             return;
         };
@@ -1135,18 +1138,19 @@ impl Worker {
     }
 
     fn file_changed(&mut self, file: types::File) {
-        if let Some(waiting) = self.wanted.get(&file.id) {
-            let size = file.size.max(file.expected_size);
-            if size > 0 && !file.local.is_downloading_completed {
-                let percent = (file.local.downloaded_size * 100 / size).clamp(0, 99) as u8;
-                for want in waiting {
-                    if let Want::Media { chat, message } = want {
-                        self.emit(Event::DownloadProgress {
-                            chat: self.chat_ref(*chat),
-                            message: message.to_string(),
-                            percent,
-                        });
-                    }
+        let size = file.size.max(file.expected_size);
+        if let Some(waiting) = self.wanted.get(&file.id)
+            && size > 0
+            && !file.local.is_downloading_completed
+        {
+            let percent = (file.local.downloaded_size * 100 / size).clamp(0, 99) as u8;
+            for want in waiting {
+                if let Want::Media { chat, message } = want {
+                    self.emit(Event::DownloadProgress {
+                        chat: self.chat_ref(*chat),
+                        message: message.to_string(),
+                        percent,
+                    });
                 }
             }
         }
