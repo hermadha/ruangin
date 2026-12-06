@@ -39,8 +39,12 @@ jobs:
             echo "::error::Cargo.toml berversi $version, tag $GITHUB_REF_NAME"
             exit 1
           fi
+      - uses: ./.github/actions/tdlib
       - name: Build
-        run: cargo build --locked --release --target $env:TARGET
+        env:
+          RUANGIN_TELEGRAM_API_ID: ${{ secrets.RUANGIN_TELEGRAM_API_ID }}
+          RUANGIN_TELEGRAM_API_HASH: ${{ secrets.RUANGIN_TELEGRAM_API_HASH }}
+        run: cargo build --locked --release --features telegram --target $env:TARGET
       - name: Zip portabel
         shell: bash
         run: |

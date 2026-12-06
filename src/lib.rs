@@ -53,6 +53,7 @@ pub mod single_instance;
 pub mod sticker_meta;
 pub mod sticker_search;
 pub mod target;
+pub mod telegram;
 pub mod theme;
 pub mod timestretch;
 pub mod transcript;

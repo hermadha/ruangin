@@ -2,6 +2,7 @@ name: Ruangin
 
 # Linux: tes dan tangkapan layar mode demo (cepat, untuk memeriksa UI).
 # Windows: tes, ruangin.exe rilis, dan installer. Rilis bertag v* ditangani release.yml.
+# Keduanya memakai fitur telegram, dengan TDLib dari .github/actions/tdlib.
 on:
   push:
     branches: [main, ruangin-next]
@@ -33,12 +34,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux
+      - uses: ./.github/actions/tdlib
       - name: Tes
-        run: cargo test --locked --all-targets --features demo
+        run: cargo test --locked --all-targets --features demo,telegram
       - name: Tangkapan layar demo
         run: |
           mkdir -p shots
-          for page in chat chat,light empty settings login pair about info; do
+          for page in chat chat,light empty settings login pair about info telegram telegram-login; do
             name=$(echo "$page" | tr ',' '-')
             xvfb-run -a -s "-screen 0 1400x900x24" \
               target/debug/ruangin --demo-page "$page" --demo-titlebar \
@@ -61,10 +63,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows
+      - uses: ./.github/actions/tdlib
       - name: Tes
-        run: cargo test --locked --all-targets
+        run: cargo test --locked --all-targets --features telegram
       - name: Build rilis
-        run: cargo build --locked --release
+        env:
+          RUANGIN_TELEGRAM_API_ID: ${{ secrets.RUANGIN_TELEGRAM_API_ID }}
+          RUANGIN_TELEGRAM_API_HASH: ${{ secrets.RUANGIN_TELEGRAM_API_HASH }}
+        run: cargo build --locked --release --features telegram
       - name: Installer
         shell: pwsh
         run: |

@@ -4,6 +4,13 @@
 fn main() {
     fastframe_i18n::build::compile_catalogs("assets/i18n");
 
+    // TDLib from LOCAL_TDLIB_PATH, linked statically (tdlib-rs's own setup).
+    #[cfg(feature = "telegram")]
+    tdlib_rs::build::build(None);
+    // The Telegram API id and hash are baked in at build time, like the GIF key.
+    println!("cargo:rerun-if-env-changed=RUANGIN_TELEGRAM_API_ID");
+    println!("cargo:rerun-if-env-changed=RUANGIN_TELEGRAM_API_HASH");
+
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=packaging/windows/ruangin.ico");

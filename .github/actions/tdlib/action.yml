@@ -1,0 +1,74 @@
+name: TDLib
+description: >
+  Builds TDLib (Telegram's client library) from tdlib/td at the commit
+  tdlib-rs 1.4.0 generates its API from, as static libraries with the
+  OpenSSL and zlib they need, and exports LOCAL_TDLIB_PATH for the
+  `telegram` feature. The result is cached by commit and recipe, so only the
+  first run on a runner image pays the build (about half an hour).
+
+outputs:
+  path:
+    description: The TDLib install folder (include, lib).
+    value: ${{ steps.path.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: path
+      shell: bash
+      run: echo "path=${RUNNER_TEMP//\\//}/tdlib" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.path.outputs.path }}
+        # Bump the last part when the recipe below changes.
+        key: tdlib-11e254af695060d8890024dd7faa1cc2d6685ef8-${{ runner.os }}-${{ runner.arch }}-r1
+
+    - name: Build TDLib (Linux)
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+      shell: bash
+      env:
+        PREFIX: ${{ steps.path.outputs.path }}
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gperf libssl-dev zlib1g-dev ninja-build
+        git clone --filter=blob:none https://github.com/tdlib/td.git "$RUNNER_TEMP/td"
+        cd "$RUNNER_TEMP/td"
+        git checkout 11e254af695060d8890024dd7faa1cc2d6685ef8
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX"
+        cmake --build build --target install --parallel
+        # tdlib-rs links these by name from the TDLib folder.
+        multiarch=$(gcc -print-multiarch)
+        cp "/usr/lib/$multiarch/libssl.a" "/usr/lib/$multiarch/libcrypto.a" "/usr/lib/$multiarch/libz.a" "$PREFIX/lib/"
+        ls "$PREFIX/lib"
+
+    - name: Build TDLib (Windows)
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      shell: pwsh
+      env:
+        PREFIX: ${{ steps.path.outputs.path }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $vcpkg = $env:VCPKG_INSTALLATION_ROOT
+        # Static libraries on the dynamic C runtime (/MD), as Rust links.
+        $triplet = 'x64-windows-static-md'
+        & "$vcpkg\vcpkg.exe" install "gperf:$triplet" "openssl:$triplet" "zlib:$triplet"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        git clone --filter=blob:none https://github.com/tdlib/td.git "$env:RUNNER_TEMP\td"
+        Set-Location "$env:RUNNER_TEMP\td"
+        git checkout 11e254af695060d8890024dd7faa1cc2d6685ef8
+        cmake -S . -B build -A x64 `
+          "-DCMAKE_INSTALL_PREFIX=$env:PREFIX" `
+          "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake" `
+          "-DVCPKG_TARGET_TRIPLET=$triplet" `
+          "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake --build build --target install --config Release --parallel
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        # tdlib-rs links libssl, libcrypto and zlib from the TDLib folder.
+        Copy-Item "$vcpkg\installed\$triplet\lib\*.lib" "$env:PREFIX\lib\"
+        Get-ChildItem "$env:PREFIX\lib" | Select-Object -ExpandProperty Name
+
+    - shell: bash
+      run: echo "LOCAL_TDLIB_PATH=${{ steps.path.outputs.path }}" >> "$GITHUB_ENV"
