@@ -26,6 +26,16 @@ by a private id, ZapFast merges that chat into the contact's phone-number
 chat. Messages keep their stars, pins, and motion-photo clips. Newer star and pin
 changes take precedence, including removing a star or pin.
 
+## Telegram accounts
+
+A Telegram account links through Telegram's own library, TDLib, as a
+desktop device. Choose **Add Telegram account** under your avatar, then in
+Telegram on the phone open **Settings**, **Devices**, **Link Desktop Device**
+and scan the code. An account with two-step verification asks for its cloud
+password next. TDLib keeps the account's messages in its own encrypted
+database in the account's folder, with its key in the OS keyring, and
+connects only to Telegram's servers. Telegram calls are not offered.
+
 ## What the phone is for
 
 - **History.** WhatsApp replays only recent history to a fresh device.

@@ -9,9 +9,9 @@ protocol. These notes are for coding agents and new contributors.
 - Keep it a small native client. No browser engine, no telemetry, no
   hosted backend, no ZapFast-operated account system. Features never send
   message content to a third party.
-- WhatsApp only. ZapFast is a client for WhatsApp accounts and will not
-  speak other networks or protocols (Matrix, Signal, Telegram, IRC, XMPP)
-  or bridge to them.
+- WhatsApp and Telegram only. Ruangin, this fork, is a client for WhatsApp
+  and Telegram accounts and will not speak other networks or protocols
+  (Matrix, Signal, IRC, XMPP) or bridge any of them to another.
 - No automation, ever. ZapFast is for a person reading and writing their
   own chats by hand. It will not have bots, an MCP server, or any API,
   command-line, plugin or scripting interface that reads, exports or sends
@@ -125,6 +125,23 @@ protocol. These notes are for coding agents and new contributors.
   size (#839). Archive transactions are `archive::Batch`es, savepoints that
   nest inside such a batch, never `unchecked_transaction` on the worker's
   connection. `write_batching::history_write_bench` (ignored) measures it.
+- Telegram accounts (`src/telegram/`, the `telegram` feature) are ordinary
+  `Account`s whose backend runs TDLib through tdlib-rs instead of
+  whatsapp-rust, speaking the same `Command`s and `Event`s, so every view is
+  shared. `AccountSettings.network` says which backend an account starts.
+  TDLib has one receive queue per process: a thread of its own reads it and
+  routes each update to its client's worker. TDLib keeps its own encrypted
+  database (`state/accounts/<id>/telegram`, key from
+  `archive::database_key`, forgotten with the account) and files
+  (`cache/accounts/<id>/telegram`); there is no archive.db. Chat ids are
+  `<id>@telegram` (a person, also a sender), `@telegram.group` and
+  `@telegram.channel`; message ids are TDLib's. Folders become labels
+  (`tgf<id>`). Login is a QR code, then the cloud password
+  (`LinkStatus::Password`, `Command::TelegramPassword`, never logged). Calls
+  are not offered in Telegram chats. CI builds TDLib from source
+  (`.github/actions/tdlib`), and the API id and hash come from the
+  `RUANGIN_TELEGRAM_API_ID`/`_HASH` secrets at build time; a build without
+  them, or without the feature, says it cannot open Telegram accounts.
 - `src/model.rs` holds the app's own types. Views never touch a protobuf;
   the worker translates in `classify()` and `parse_conversation()`.
 - A motion photo is a photo plus a short clip sent as a second message in an
