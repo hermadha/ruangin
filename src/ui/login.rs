@@ -124,10 +124,7 @@ fn telegram_qr_view(app: &mut App, ui: &mut egui::Ui, link: &str) {
     ui.add_space(4.0);
     let step1 = crate::i18n::gettext(locale, "Open Telegram on your phone");
     let step2 = crate::i18n::gettext(locale, "Go to Settings, then Devices");
-    let step3 = crate::i18n::gettext(
-        locale,
-        "Tap Link Desktop Device and point the phone at this code",
-    );
+    let step3 = crate::i18n::gettext(locale, "Tap Link Desktop Device, then scan this code");
     let steps = [&step1, &step2, &step3];
     for (index, step) in steps.iter().enumerate() {
         ui.horizontal(|ui| {

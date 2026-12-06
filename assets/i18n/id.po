@@ -1991,8 +1991,8 @@ msgstr "Buka Telegram di ponsel Anda"
 msgid "Go to Settings, then Devices"
 msgstr "Buka Pengaturan, lalu Perangkat"
 
-msgid "Tap Link Desktop Device and point the phone at this code"
-msgstr "Ketuk Tautkan Perangkat Desktop, lalu arahkan ponsel ke kode ini"
+msgid "Tap Link Desktop Device, then scan this code"
+msgstr "Ketuk Tautkan Perangkat Desktop, lalu pindai kode ini"
 
 msgid "Enter your Telegram password"
 msgstr "Masukkan kata sandi Telegram"
