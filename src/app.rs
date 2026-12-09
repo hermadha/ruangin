@@ -654,6 +654,13 @@ pub struct App {
     next_pending_id: AttachmentId,
     /// Whether the composer plus menu is open or closing.
     pub composer_tools_open: bool,
+    /// Stories still inside their day, oldest first, as the Status page shows
+    /// them. Statuses never become chats: they live under one chat id.
+    pub statuses: Vec<crate::model::Message>,
+    /// The author being watched and the story within their run.
+    pub status_view: Option<(usize, usize)>,
+    /// Statuses already watched in this session, for the ring's unread dot.
+    pub status_seen: HashSet<String>,
     /// In-chat audio player.
     pub player: Player,
     /// In-chat video player.
@@ -1678,6 +1685,9 @@ impl App {
             pending_view_once: false,
             next_pending_id: 0,
             composer_tools_open: false,
+            statuses: Vec::new(),
+            status_view: None,
+            status_seen: HashSet::new(),
             player: Player::new(waker.clone()),
             video: crate::video::Player::new(waker.clone()),
             video_chat: None,
@@ -3488,6 +3498,7 @@ impl App {
         let mut chats: Vec<&Chat> = self
             .chats
             .iter()
+            .filter(|chat| chat.id != crate::model::STATUS_CHAT)
             .filter(|chat| chat.locked == locked)
             .filter(|chat| locked || chat.archived == self.show_archived || !needle.is_empty())
             // Searching still finds people never written to, and one being
@@ -4018,12 +4029,31 @@ impl App {
                     self.request_info_media_if_unloaded();
                 }
             }
+            Event::Statuses(statuses) => {
+                if live {
+                    self.statuses = statuses;
+                }
+            }
             Event::Messages {
                 chat,
                 messages,
                 older,
                 complete,
             } => {
+                // Stories never become a chat row: they feed the Status page,
+                // and a download filling in a path updates it there.
+                if chat == crate::model::STATUS_CHAT {
+                    if live {
+                        for message in messages {
+                            match self.statuses.iter_mut().find(|held| held.id == message.id) {
+                                Some(held) => *held = message,
+                                None => self.statuses.push(message),
+                            }
+                        }
+                        self.statuses.sort_by_key(|message| message.timestamp);
+                    }
+                    return;
+                }
                 // A call filed while the Calls page is open joins its list.
                 if live
                     && self.page == Page::Calls
@@ -7564,6 +7594,14 @@ impl App {
                     // starred messages as it replaces the chats.
                     self.show_starred = false;
                 }
+                // The Status page reads every story still up as it opens.
+                if page == Page::Status {
+                    self.backend.send(Command::LoadStatuses);
+                    if self.page != Page::Status {
+                        self.status_view = None;
+                    }
+                    self.show_starred = false;
+                }
                 // Typed passwords do not wait in a form nobody sees.
                 if page != Page::Settings && !self.app_lock.checking() {
                     self.app_lock.form = None;
@@ -8570,7 +8608,35 @@ impl App {
             }
             Action::Attach { documents } => {
                 if let Some(chat) = self.open_chat.clone() {
-                    self.backend.send(Command::PickFiles { chat, documents });
+                    if self.is_telegram() {
+                        // TDLib's worker has no file picker of its own, so the
+                        // desktop dialog runs here; the staged files then take
+                        // the same caption and SendFiles path as every other
+                        // account.
+                        let title = crate::i18n::gettext(
+                            self.locale,
+                            if documents {
+                                "Send as document"
+                            } else {
+                                "Send files"
+                            },
+                        )
+                        .to_string();
+                        if let Some(paths) =
+                            rfd::FileDialog::new().set_title(title).pick_files()
+                        {
+                            if documents {
+                                self.stage_documents(paths);
+                            } else {
+                                self.stage_files(paths);
+                            }
+                            ctx.memory_mut(|memory| {
+                                memory.request_focus(egui::Id::new("composer-text"))
+                            });
+                        }
+                    } else {
+                        self.backend.send(Command::PickFiles { chat, documents });
+                    }
                 }
             }
             Action::SetComposerTools(open) => {

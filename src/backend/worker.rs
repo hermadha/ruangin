@@ -62,6 +62,7 @@ mod poll_history;
 mod polls;
 mod prefetch;
 mod star_recovery;
+mod status;
 mod sticker_pace;
 mod stickers;
 #[cfg(test)]
@@ -5181,9 +5182,6 @@ impl Worker {
 
     fn ingest(&mut self, message: &Arc<wa::Message>, info: &MessageInfo) {
         self.learn_source(&info.source);
-        if info.source.chat.is_status_broadcast() {
-            return;
-        }
         let Some(chat) = self.message_chat(info) else {
             log::debug!("a broadcast-list message without its sender was not filed");
             return;
@@ -5443,6 +5441,12 @@ impl Worker {
                 Err(_) => false,
             };
         let id = row.id.clone();
+        // Stories are filed under one chat id and never raise a badge or a
+        // notification; the Status page reads them back for 24 hours.
+        if info.source.chat.is_status_broadcast() {
+            self.archive_status(row, Some(message.encode_to_vec()));
+            return;
+        }
         self.archive_list_message(
             list,
             row,
@@ -7373,6 +7377,7 @@ impl Worker {
                 self.emit_call_devices().await;
             }
             Command::LoadCallLog => self.emit_call_log(),
+            Command::LoadStatuses => self.emit_statuses(),
             Command::RefreshPoll { chat, message } => self.refresh_poll(chat, message),
             Command::PollHistoryFailed {
                 chat,

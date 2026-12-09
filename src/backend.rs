@@ -567,6 +567,8 @@ pub enum Command {
     RefreshCallDevices,
     /// Reads the account's call entries for the Calls page.
     LoadCallLog,
+    /// Reads the statuses still inside their 24 hours for the Status page.
+    LoadStatuses,
     /// Sends a played receipt for a voice message.
     MarkPlayed {
         chat: ChatId,
@@ -1332,6 +1334,8 @@ pub enum Event {
         older: bool,
         complete: bool,
     },
+    /// The statuses still inside their 24 hours, oldest first.
+    Statuses(Vec<Message>),
     /// History toward a message (`Command::LoadUntil`) that could not be
     /// read, and why. It ends the chat's wait for older history as an empty
     /// older page does, and is one event so that the replied-message jump

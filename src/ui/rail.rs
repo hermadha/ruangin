@@ -20,8 +20,6 @@ pub const WIDTH: f32 = 52.0;
 /// Height of one destination at the top: the list header's title and
 /// search field sit level with Chats and Calls.
 const CELL: f32 = 48.0;
-/// Ruangin's mark at the top of the rail.
-const LOGO: f32 = 32.0;
 /// The lit square behind a destination's icon.
 const PLATE: f32 = 36.0;
 /// A destination's icon.
@@ -45,6 +43,11 @@ pub(crate) fn rect_id() -> egui::Id {
     egui::Id::new("nav-rail")
 }
 
+/// Where the right rail was laid out, for layout tests.
+pub(crate) fn right_rect_id() -> egui::Id {
+    egui::Id::new("nav-rail-right-rect")
+}
+
 /// Stable id of a destination's button, for tests and the demo.
 pub fn destination_id(destination: Destination) -> egui::Id {
     egui::Id::new(("nav-rail-destination", destination as u8))
@@ -66,6 +69,7 @@ pub fn lights_overhang(ctx: &egui::Context) -> f32 {
 pub enum Destination {
     Chats,
     Calls,
+    Status,
     Starred,
     Archived,
     Locked,
@@ -79,6 +83,7 @@ impl Destination {
         match self {
             Self::Chats => chats && !app.show_archived && !app.locked_folder_open(),
             Self::Calls => app.page == Page::Calls,
+            Self::Status => app.page == Page::Status,
             Self::Starred => app.page == Page::Chats && app.show_starred,
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
@@ -121,6 +126,11 @@ impl Destination {
             Self::Calls => {
                 if app.page != Page::Calls {
                     actions.push(Action::Open(Page::Calls));
+                }
+            }
+            Self::Status => {
+                if app.page != Page::Status {
+                    actions.push(Action::Open(Page::Status));
                 }
             }
             Self::Starred => {
@@ -185,24 +195,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         } else {
             ui.add_space(GAP);
         }
-        let filters: Vec<Destination> = [
-            Destination::Starred,
-            Destination::Archived,
-            Destination::Locked,
-        ]
-        .into_iter()
-        .filter(|destination| destination.offered(app))
-        .collect();
         // Settings and the add-account button close the rail, always on
-        // screen whatever the account count; the filters sit above them.
-        let foot = (filters.len() + 2) as f32 * (PLATE + GAP) + GAP;
+        // screen whatever the account count.
+        let foot = 2.0 * (PLATE + GAP) + GAP;
         let accounts = app.accounts.len().max(1) as f32;
-        // The mark heads the rail, then the accounts, a divider, then Chats
-        // and Calls level with the list header.
-        let minimum = CELL
-            + accounts * (AVATAR + GAP)
+        // The accounts head the rail, a divider under them, then the
+        // settings and add buttons at the foot.
+        let minimum = accounts * (AVATAR + GAP)
             + GAP
-            + 2.0 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -219,9 +219,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
-                let (cell, _) = ui.allocate_exact_size(vec2(width, CELL), Sense::hover());
-                theme::mark(ui, cell.center(), LOGO);
-                // The accounts are the rail now: one click switches, the open
+                // The accounts are the rail: one click switches, the open
                 // one ringed and unread chats badged. The switcher's menu is
                 // reachable from the add button at the foot.
                 super::accounts::account_rail(app, ui);
@@ -232,9 +230,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 );
                 ui.painter().rect_filled(line, 0.0, palette.outline);
                 ui.add_space(GAP / 2.0);
-                for destination in [Destination::Chats, Destination::Calls] {
-                    destination_button(app, ui, &palette, destination, CELL);
-                }
                 if hidden {
                     // A cell of its own under Calls: nothing above it moves
                     // when the list comes and goes.
@@ -258,10 +253,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 }
                 let rest = (ui.available_height() - foot).max(0.0);
                 ui.add_space(rest);
-                for destination in filters {
-                    ui.add_space(GAP);
-                    destination_button(app, ui, &palette, destination, PLATE);
-                }
                 ui.add_space(GAP);
                 destination_button(app, ui, &palette, Destination::Settings, PLATE);
                 ui.add_space(GAP);
@@ -275,6 +266,57 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     if hidden {
         widgets::paint_edge_beside(ui, &palette, rect);
     }
+}
+
+/// The navigation rail on the right: Chats and Calls at the top, level with
+/// the list header; Starred, Archived and Locked chats (while there are any)
+/// at the foot. It mirrors the accounts, settings and add buttons on the
+/// left rail.
+pub fn show_right(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let panel = egui::Panel::right("nav-rail-right")
+        .resizable(false)
+        .exact_size(WIDTH)
+        .show_separator_line(false)
+        .frame(Frame::new().fill(palette.rail()).inner_margin(Margin::ZERO));
+    let response = panel.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let width = ui.available_width();
+        ui.add_space(GAP);
+        // Starred and Archived stay out of the front rail: the "More"
+        // button below opens them, so the rail itself shows only Chats,
+        // Calls, and Locked (while there are locked chats).
+        let locked = Destination::Locked.offered(app);
+        let foot = (if locked { 2.0 } else { 1.0 }) * (PLATE + GAP) + GAP;
+        let minimum = 2.0 * CELL + foot;
+        let height = ui.available_height().max(minimum);
+        egui::ScrollArea::vertical()
+            .id_salt("navigation-rail-right")
+            .auto_shrink([false, false])
+            .min_scrolled_height(0.0)
+            .show(ui, |ui| {
+                ui.set_height(height);
+                for destination in [Destination::Chats, Destination::Calls] {
+                    destination_button(app, ui, &palette, destination, CELL);
+                }
+                let line = Rect::from_center_size(
+                    ui.cursor().min + vec2(width / 2.0, 0.0),
+                    vec2(DIVIDER, 1.0),
+                );
+                ui.painter().rect_filled(line, 0.0, palette.outline);
+                ui.add_space(GAP / 2.0);
+                let rest = (ui.available_height() - foot).max(0.0);
+                ui.add_space(rest);
+                if locked {
+                    ui.add_space(GAP);
+                    destination_button(app, ui, &palette, Destination::Locked, PLATE);
+                }
+                ui.add_space(GAP);
+                more_button(app, ui, &palette);
+            });
+    });
+    let rect = response.response.rect;
+    ui.ctx().data_mut(|data| data.insert_temp(right_rect_id(), rect));
 }
 
 /// The plate under the open destination: the active surface washed with the
@@ -369,6 +411,11 @@ fn destination_button(
                 super::keys::label("Ctrl+Shift+2")
             ),
         ),
+        Destination::Status => (
+            Icon::CircleCheck,
+            Stop::Status,
+            gettext(app.locale, "Status").into_owned(),
+        ),
         Destination::Starred => (
             Icon::Star,
             Stop::Starred,
@@ -456,6 +503,60 @@ fn destination_button(
         let actions = destination.actions(app);
         app.actions.extend(actions);
     }
+}
+
+/// The "More" button at the foot of the right rail. Starred and Archived
+/// open from here instead of the front rail, so the rail itself stays to
+/// Chats, Calls, and Locked.
+fn more_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
+    let label = gettext(app.locale, "More");
+    let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), PLATE), Sense::hover());
+    let plate = Rect::from_center_size(cell.center(), Vec2::splat(PLATE));
+    let response = ui
+        .interact(plate, egui::Id::new("rail-more"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    theme::reveal_focus(&response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
+    });
+    if ui.is_rect_visible(plate) {
+        let hovered = response.hovered() || response.has_focus();
+        if hovered {
+            widgets::highlight_card(ui, palette, plate, palette.surface_hover);
+        }
+        let tint = if hovered { palette.text } else { palette.secondary };
+        theme::paint_icon(ui, Icon::Ellipsis, plate, ICON, tint);
+    }
+    let response = response.on_hover_text(label).tab_stop(Stop::Sidebar);
+
+    let status_label = gettext(app.locale, "Status");
+    let starred_label = gettext(app.locale, "Starred messages");
+    let archived_label = gettext(app.locale, "Archived");
+    let width = widgets::menu_width(
+        ui,
+        &[
+            status_label.as_ref(),
+            starred_label.as_ref(),
+            archived_label.as_ref(),
+        ],
+        true,
+    );
+    egui::Popup::menu(&response)
+        .width(width)
+        .frame(widgets::menu_frame(palette))
+        .show(|ui| {
+            if widgets::menu_item(ui, palette, Some(Icon::CircleCheck), status_label.as_ref()) {
+                app.actions.extend(Destination::Status.actions(app));
+            }
+            if widgets::menu_item(ui, palette, Some(Icon::Star), starred_label.as_ref()) {
+                app.actions.extend(Destination::Starred.actions(app));
+            }
+            if Destination::Archived.offered(app)
+                && widgets::menu_item(ui, palette, Some(Icon::Archive), archived_label.as_ref())
+            {
+                app.actions.extend(Destination::Archived.actions(app));
+            }
+        });
 }
 
 #[cfg(test)]

@@ -186,7 +186,7 @@ pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
         if response.clicked() && !entry.current {
             app.actions.push(Action::SwitchAccount(entry.id.clone()));
         }
-        ui.add_space(8.0);
+        ui.add_space(20.0);
     }
 }
 

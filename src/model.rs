@@ -2023,14 +2023,22 @@ impl Contact {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Chats,
     /// Every call of the account, newest first.
     Calls,
+    /// Stories contacts shared in the last day.
+    Status,
     Settings,
     Wallpaper,
 }
+
+/// Statuses are filed under one chat id; their sender tells them apart.
+pub const STATUS_CHAT: &str = "status@broadcast";
+
+/// How long a status stays up, as WhatsApp counts it.
+pub const STATUS_TTL: i64 = 24 * 60 * 60;
 
 /// Which side of a call this account was on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

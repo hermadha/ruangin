@@ -25707,10 +25707,75 @@ mod rail_tests {
         }
     }
 
+    /// Where each painted text landed this frame, by its text: where a
+    /// popup's menu item is, which has no id of its own to read.
+    fn text_positions(
+        app: &mut App,
+        ctx: &egui::Context,
+        width: f32,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 780.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let ctx = ui.ctx().clone();
+                app.background_frame(&ctx);
+                app.frame_ui(ui);
+            },
+        );
+        output.textures_delta.clear();
+        fn texts(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => out.push((
+                    text.galley.text().to_owned(),
+                    egui::Rect::from_min_size(text.pos, text.galley.size()),
+                )),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let mut drawn = Vec::new();
+        for clipped in &output.shapes {
+            texts(&clipped.shape, &mut drawn);
+        }
+        drawn
+    }
+
+    /// Opens the right rail's More menu and clicks the item labelled
+    /// `label`, the way Starred and Archived are reached now.
+    fn click_more(app: &mut App, ctx: &egui::Context, width: f32, label: &str) {
+        let more = ctx
+            .read_response(egui::Id::new("rail-more"))
+            .expect("the More button is drawn")
+            .rect;
+        click(app, ctx, width, more.center());
+        assert!(
+            egui::Popup::is_id_open(ctx, egui::Id::new("rail-more").with("popup")),
+            "the More menu opens"
+        );
+        let drawn = text_positions(app, ctx, width, Vec::new());
+        // The menu sits over the right rail; a page title of the same name
+        // stays on the left.
+        let item = drawn
+            .iter()
+            .rev()
+            .find(|(text, rect)| text == label && rect.center().x > 1000.0)
+            .map(|(_, rect)| *rect)
+            .unwrap_or_else(|| panic!("the More menu draws {label}"));
+        click(app, ctx, width, item.center());
+    }
+
     /// The rail stands at the window's left edge beside the list, with Chats
-    /// and Calls at its top and Starred, Settings and our avatar at its foot;
-    /// with the list hidden, the chats' avatars fill it between the two. On
-    /// macOS it starts below the traffic lights.
+    /// and Calls at the right rail's top and Settings and our avatar at the
+    /// left rail's foot; with the list hidden, the chats' avatars fill the
+    /// left rail between the two. On macOS it starts below the traffic lights.
     #[test]
     fn the_rail_carries_the_destinations_with_the_list_shown_or_hidden() {
         for macos in [false, true] {
@@ -25721,61 +25786,58 @@ mod rail_tests {
                 (rail.width() - crate::ui::chats::compact_width(&ctx)).abs() < 1.0,
                 "{macos}: as wide as the collapsed list was: {rail:?}"
             );
+            let right = recorded(&ctx, rail::right_rect_id()).expect("the right rail is drawn");
+            assert!(
+                (right.right() - 1180.0).abs() < 1.0,
+                "{macos}: at the right edge: {right:?}"
+            );
+            assert!((right.width() - rail.width()).abs() < 1.0);
             let header = list_header(&ctx).expect("the list is drawn");
             assert!(
                 header.left() >= rail.right(),
                 "{macos}: the list is beside it"
             );
+            assert!(
+                header.right() <= right.left(),
+                "{macos}: the list ends at the right rail"
+            );
             let top = [Destination::Chats, Destination::Calls]
                 .map(|destination| destination_rect(&ctx, destination));
-            let starred = destination_rect(&ctx, Destination::Starred);
-            let shown_starred = starred;
             let settings = destination_rect(&ctx, Destination::Settings);
             let shown_settings = settings;
             let me = stop_rect(&ctx, Stop::Profile).expect("our avatar is drawn");
-            for rect in top.iter().chain([&starred, &settings, &me]) {
+            let more = ctx
+                .read_response(egui::Id::new("rail-more"))
+                .expect("the More button is drawn")
+                .rect;
+            for rect in top.iter().chain([&more]) {
+                assert!(right.contains_rect(*rect), "{macos}: {rect:?} in {right:?}");
+            }
+            for rect in [&settings, &me] {
                 assert!(rail.contains_rect(*rect), "{macos}: {rect:?} in {rail:?}");
             }
-            assert!(top[0].bottom() <= top[1].top());
-            // Starred heads the bottom group, a plate and a gap above
-            // Archived, or Settings when nothing is archived or locked.
-            let below = if Destination::Archived.offered(&app) {
-                destination_rect(&ctx, Destination::Archived)
-            } else {
-                settings
-            };
             assert!(
-                (below.top() - starred.bottom() - 8.0).abs() < 0.5,
-                "{macos}: Starred directly above the next bottom button: {starred:?} {below:?}"
+                top[0].bottom() <= top[1].top(),
+                "{macos}: Chats above Calls"
             );
             assert!(
-                starred.top() > top[1].bottom() + 100.0,
-                "{macos}: at the foot"
+                top[1].bottom() < more.top(),
+                "{macos}: the top group above the foot"
             );
-            assert_eq!(starred.size(), egui::vec2(36.0, 36.0));
+            // More closes the right rail, a plate and a gap below Locked.
+            assert!(
+                (right.bottom() - more.bottom() - 8.0).abs() < 0.5,
+                "{macos}: More and the edge 8 points apart: {more:?} {right:?}"
+            );
             assert!(
                 (me.top() - settings.bottom() - 8.0).abs() < 0.5
                     && (rail.bottom() - me.bottom() - 8.0).abs() < 0.5,
                 "{macos}: Settings, our avatar and the edge 8 points apart: {settings:?} {me:?}"
             );
             assert_eq!(settings.size(), egui::vec2(36.0, 36.0));
-            assert_eq!(me.size(), egui::vec2(32.0, 32.0));
-            // A Mac lays out its own way whichever the preview says.
-            if crate::theme::macos_chrome(&ctx) {
-                // Ruangin's mark takes the first cell below the lights.
-                assert!(
-                    top[0].top() >= 36.0 + 48.0 && top[0].top() < 60.0 + 48.0,
-                    "a cell below the traffic lights: {:?}",
-                    top[0]
-                );
-                // The lights reach over the list header, whose title makes
-                // way for them.
-                assert!(header.left() + 14.0 + crate::ui::rail::lights_overhang(&ctx) >= 84.0);
-            } else {
-                // Ruangin's mark sits level with the list header's title
-                // row, and Chats one 48-point cell below it.
-                assert!((top[0].center().y - 48.0 - header.center().y).abs() < 3.0);
-            }
+            assert_eq!(me.size(), egui::vec2(36.0, 36.0));
+            assert_eq!(top[0].size(), egui::vec2(36.0, 36.0));
+            assert_eq!(more.size(), egui::vec2(36.0, 36.0));
             assert!(Destination::Chats.lit(&app));
             // Beside the list the rail does not repeat its chats.
             let first = app.visible_chats()[0].id.clone();
@@ -25788,16 +25850,30 @@ mod rail_tests {
             let rail = rail_rect(&ctx).expect("the rail is drawn with the list hidden");
             assert!(list_header(&ctx).is_none(), "{macos}: the list is hidden");
             let chats = destination_rect(&ctx, Destination::Chats);
-            let starred = destination_rect(&ctx, Destination::Starred);
             let settings = destination_rect(&ctx, Destination::Settings);
             let calls = destination_rect(&ctx, Destination::Calls);
-            let show = stop_rect(&ctx, Stop::Sidebar).expect("Show the chat list");
-            assert!(rail.contains_rect(show) && show.top() >= calls.bottom());
-            // Nothing the list's toggle leaves in place moves.
-            assert_eq!(chats, top[0], "{macos}: Chats stays put");
-            assert_eq!(calls, top[1], "{macos}: Calls stays put");
-            assert_eq!(starred, shown_starred, "{macos}: Starred stays put");
-            assert_eq!(settings, shown_settings, "{macos}: Settings stays put");
+            // Hiding the list adds the macOS title strip above both rails;
+            // nothing else moves.
+            let shift = if crate::theme::macos_chrome(&ctx) {
+                crate::ui::title_strip_height(&ctx)
+            } else {
+                0.0
+            };
+            assert_eq!(
+                chats.top() - top[0].top(),
+                shift,
+                "{macos}: Chats stays put"
+            );
+            assert_eq!(
+                calls.top() - top[1].top(),
+                shift,
+                "{macos}: Calls stays put"
+            );
+            assert_eq!(
+                settings.top() - shown_settings.top(),
+                0.0,
+                "{macos}: Settings stays put"
+            );
             let first = app.visible_chats()[0].id.clone();
             let avatar = recorded(&ctx, crate::ui::chats::compact_chat_id(&first))
                 .expect("the chats' avatars fill the rail");
@@ -25806,11 +25882,9 @@ mod rail_tests {
                 "{macos}: {avatar:?} in {rail:?}"
             );
             assert!(
-                avatar.top() >= calls.bottom() && avatar.bottom() <= starred.top(),
-                "{macos}: between the top group and Starred: {avatar:?}"
+                avatar.top() >= calls.bottom() && avatar.bottom() <= settings.top(),
+                "{macos}: between the top group and Settings: {avatar:?}"
             );
-            // Under Show the chat list, which takes a cell of its own.
-            assert!(avatar.top() >= show.bottom());
             if crate::theme::macos_chrome(&ctx) {
                 // Over the rail alone the lights get a strip of their own,
                 // and the rail and the open chat's header start under it.
@@ -25881,18 +25955,17 @@ mod rail_tests {
                     for _ in 0..3 {
                         frame_at(&mut app, &ctx, size, Vec::new());
                     }
-                    let mut expected = vec![
+                    // Starred and Archived moved into the More menu; what is
+                    // left are the destinations and the More button, which
+                    // shares the list toggle's stop.
+                    let expected = vec![
                         Stop::Chats,
                         Stop::Calls,
-                        Stop::Starred,
-                        Stop::Archived,
                         Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
+                        Stop::Sidebar,
                     ];
-                    if page == "rail" {
-                        expected.push(Stop::Sidebar);
-                    }
                     for stop in &expected {
                         assert!(stop_rect(&ctx, *stop).is_some(), "{stop:?} is offered");
                     }
@@ -25928,8 +26001,16 @@ mod rail_tests {
                             continue;
                         };
                         let response = ctx.read_response(id).unwrap();
-                        let mut viewport = rail_rect(&ctx).unwrap();
-                        if crate::theme::traffic_light_inset(&ctx) > 0.0 {
+                        // The rail the control lives in: Chats, Calls, Locked
+                        // and More on the right; Settings and the account
+                        // button on the left.
+                        let on_right = response.rect.center().x > size.x / 2.0;
+                        let mut viewport = if on_right {
+                            recorded(&ctx, rail::right_rect_id()).unwrap()
+                        } else {
+                            rail_rect(&ctx).unwrap()
+                        };
+                        if !on_right && crate::theme::traffic_light_inset(&ctx) > 0.0 {
                             // Under the lights, whether they sit over the
                             // rail or in the strip above it.
                             viewport.min.y = viewport
@@ -25953,8 +26034,9 @@ mod rail_tests {
         }
     }
 
-    /// Wheel scrolling reaches the account button at the minimum height;
-    /// growing the window restores the usual top and bottom positions.
+    /// Wheel scrolling reaches the account button when the window cannot
+    /// hold the rail; growing the window restores the usual top and bottom
+    /// positions.
     #[test]
     fn a_short_rail_scrolls_and_resets_when_the_window_grows() {
         for macos in [false, true] {
@@ -25962,12 +26044,14 @@ mod rail_tests {
                 let (mut app, ctx) = open(page, macos);
                 let chats = destination_rect(&ctx, Destination::Chats);
                 let profile = stop_rect(&ctx, Stop::Profile).unwrap();
-                let size = egui::vec2(1180.0, 300.0);
+                // Below the left rail's least height, so it scrolls.
+                let size = egui::vec2(1180.0, 140.0);
                 for _ in 0..3 {
                     frame_at(&mut app, &ctx, size, Vec::new());
                 }
                 assert!(stop_rect(&ctx, Stop::Profile).unwrap().bottom() > size.y);
-                let pointer = destination_rect(&ctx, Destination::Calls).center();
+                // The wheel goes over the left rail, which holds it.
+                let pointer = rail_rect(&ctx).unwrap().center();
                 frame_at(
                     &mut app,
                     &ctx,
@@ -26115,8 +26199,9 @@ mod rail_tests {
         assert!(recorded(&ctx, calls::filter_chip_id(CallFilter::Missed)).is_some());
     }
 
-    /// Archived sits in the rail's bottom group, lit while the archive fills
-    /// the list column, and Chats leads back; the chip row has no Archived.
+    /// Archived opens from the right rail's More menu, lit while the archive
+    /// fills the list column, and Chats leads back; it is no rail button and
+    /// the chip row has no Archived.
     #[test]
     fn the_archive_opens_from_the_rail_into_the_list() {
         let (mut app, ctx) = open("chat", false);
@@ -26124,16 +26209,17 @@ mod rail_tests {
             Destination::Archived.offered(&app),
             "the demo archives chats"
         );
-        let archived = destination_rect(&ctx, Destination::Archived);
-        let settings = destination_rect(&ctx, Destination::Settings);
-        let rail = rail_rect(&ctx).unwrap();
-        assert!(rail.contains_rect(archived) && archived.bottom() <= settings.top());
+        assert!(
+            ctx.read_response(rail::destination_id(Destination::Archived))
+                .is_none(),
+            "Archived is not a rail button"
+        );
         assert!(
             ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::new("archived-chip")))
                 .is_none(),
             "no Archived chip"
         );
-        click(&mut app, &ctx, 1180.0, archived.center());
+        click_more(&mut app, &ctx, 1180.0, "Archived");
         assert!(app.show_archived && Destination::Archived.lit(&app));
         assert!(!Destination::Chats.lit(&app));
         assert!(
@@ -26161,9 +26247,9 @@ mod rail_tests {
         }
     }
 
-    /// The list header keeps only New chat and Hide the chat list beside its
-    /// title; the starred messages' header has only Back and its title, and
-    /// the Calls tab's only New call.
+    /// The list header keeps only New chat beside its title — the list
+    /// toggle moved to the rail; the starred messages' header has only Back
+    /// and its title, and the Calls tab's only New call.
     #[test]
     fn the_list_header_has_only_its_own_buttons() {
         let in_header = |ctx: &egui::Context| {
@@ -26179,7 +26265,7 @@ mod rail_tests {
         };
         for macos in [false, true] {
             let (_app, ctx) = open("chat", macos);
-            assert_eq!(in_header(&ctx), [Stop::NewChat, Stop::Sidebar], "{macos}");
+            assert_eq!(in_header(&ctx), [Stop::NewChat], "{macos}");
             let (_app, ctx) = open("starred", macos);
             assert_eq!(in_header(&ctx), [Stop::Back], "{macos}");
             let (_app, ctx) = open("calls", macos);
@@ -26273,15 +26359,15 @@ mod rail_tests {
         assert_eq!(app.page, Page::Chats);
         assert_eq!(app.open_chat.as_deref(), Some(chat.as_str()));
 
-        let starred = destination_rect(&ctx, Destination::Starred);
-        click(&mut app, &ctx, 1180.0, starred.center());
+        // Starred opens from the right rail's More menu.
+        click_more(&mut app, &ctx, 1180.0, "Starred messages");
         assert!(app.show_starred && Destination::Starred.lit(&app));
-        click(&mut app, &ctx, 1180.0, starred.center());
+        click_more(&mut app, &ctx, 1180.0, "Starred messages");
         assert!(app.show_starred, "Starred is not a toggle");
         frame(&mut app, &ctx, 1180.0, vec![escape()]);
         frame(&mut app, &ctx, 1180.0, Vec::new());
         assert!(!app.show_starred && Destination::Chats.lit(&app));
-        click(&mut app, &ctx, 1180.0, starred.center());
+        click_more(&mut app, &ctx, 1180.0, "Starred messages");
         assert!(app.show_starred);
         let chats = destination_rect(&ctx, Destination::Chats);
         click(&mut app, &ctx, 1180.0, chats.center());

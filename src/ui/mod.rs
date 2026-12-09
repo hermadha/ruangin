@@ -29,6 +29,7 @@ pub mod polls;
 pub mod rail;
 pub mod settings;
 pub mod shape;
+pub mod status;
 pub mod update;
 mod voice_bar;
 pub mod widgets;
@@ -138,6 +139,7 @@ fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
+        Page::Status => false,
         Page::Settings | Page::Wallpaper => false,
     }
 }
@@ -176,6 +178,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
         if full_list {
             chats::show(app, ui);
         }
+        rail::show_right(app, ui);
     }
     let search_overlay = pane::show(app, ui);
     let info_overlay = info::show(app, ui);
@@ -197,6 +200,10 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                 Page::Calls => {
                     banner(app, ui);
                     calls::show(app, ui);
+                }
+                Page::Status => {
+                    banner(app, ui);
+                    status::show(app, ui);
                 }
                 Page::Wallpaper => settings::wallpaper_show(app, ui),
             }

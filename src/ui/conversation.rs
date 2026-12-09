@@ -2275,6 +2275,9 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
         }
     }
     let mut draw_open = open;
+    // TDLib sends text, files and voice, but has no location or poll path in
+    // this app yet: offer only what the account can actually send.
+    let telegram = app.is_telegram();
     if draw_open && !picker_open {
         egui::Popup::menu(plus)
             .id(id)
@@ -2293,15 +2296,17 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
                 if widgets::menu_item(ui, &app.palette, Some(Icon::FileText), &document) {
                     app.actions.push(Action::Attach { documents: true });
                 }
-                let send_location = crate::i18n::gettext(app.locale, "Send location");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::MapPin), &send_location) {
-                    app.actions
-                        .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
-                }
-                let create_poll = crate::i18n::gettext(app.locale, "Create poll");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
-                    app.actions
-                        .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
+                if !telegram {
+                    let send_location = crate::i18n::gettext(app.locale, "Send location");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::MapPin), &send_location) {
+                        app.actions
+                            .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
+                    }
+                    let create_poll = crate::i18n::gettext(app.locale, "Create poll");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
+                        app.actions
+                            .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
+                    }
                 }
             });
     }
