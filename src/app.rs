@@ -7266,8 +7266,12 @@ impl App {
 
     pub fn load_custom_themes(&mut self) {
         let waker = self.waker.clone();
+        let directory = self.dirs.config.join("themes");
+        if let Err(error) = crate::shipped_themes::install(&directory) {
+            log::warn!("unable to install Ruangin's palettes: {error}");
+        }
         self.custom_themes.start(
-            self.dirs.config.join("themes"),
+            directory,
             self.settings.custom_theme.clone(),
             &fastframe_theme::Waker::new(move || waker.wake()),
         );
@@ -7394,6 +7398,7 @@ impl App {
         if self.applied_dark.is_none() || self.palette != palette {
             self.palette = palette;
             crate::theme::apply(ctx, &self.palette);
+            crate::ui::shape::apply(ctx, &self.palette, self.settings.custom_theme.as_deref());
             self.applied_dark = Some(dark);
         }
     }

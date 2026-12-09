@@ -185,18 +185,24 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         } else {
             ui.add_space(GAP);
         }
-        let bottom: Vec<Destination> = [
+        let filters: Vec<Destination> = [
             Destination::Starred,
             Destination::Archived,
             Destination::Locked,
-            Destination::Settings,
         ]
         .into_iter()
         .filter(|destination| destination.offered(app))
         .collect();
-        let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        // Ruangin's mark heads the rail, a cell of its own above Chats.
-        let minimum = 3.0 * CELL
+        // Settings and the add-account button close the rail, always on
+        // screen whatever the account count; the filters sit above them.
+        let foot = (filters.len() + 2) as f32 * (PLATE + GAP) + GAP;
+        let accounts = app.accounts.len().max(1) as f32;
+        // The mark heads the rail, then the accounts, a divider, then Chats
+        // and Calls level with the list header.
+        let minimum = CELL
+            + accounts * (AVATAR + GAP)
+            + GAP
+            + 2.0 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -215,6 +221,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 ui.set_height(height);
                 let (cell, _) = ui.allocate_exact_size(vec2(width, CELL), Sense::hover());
                 theme::mark(ui, cell.center(), LOGO);
+                // The accounts are the rail now: one click switches, the open
+                // one ringed and unread chats badged. The switcher's menu is
+                // reachable from the add button at the foot.
+                super::accounts::account_rail(app, ui);
+                ui.add_space(GAP / 2.0);
+                let line = Rect::from_center_size(
+                    ui.cursor().min + vec2(width / 2.0, 0.0),
+                    vec2(DIVIDER, 1.0),
+                );
+                ui.painter().rect_filled(line, 0.0, palette.outline);
+                ui.add_space(GAP / 2.0);
                 for destination in [Destination::Chats, Destination::Calls] {
                     destination_button(app, ui, &palette, destination, CELL);
                 }
@@ -241,14 +258,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 }
                 let rest = (ui.available_height() - foot).max(0.0);
                 ui.add_space(rest);
-                for destination in bottom {
+                for destination in filters {
                     ui.add_space(GAP);
                     destination_button(app, ui, &palette, destination, PLATE);
                 }
                 ui.add_space(GAP);
-                ui.vertical_centered(|ui| {
-                    super::accounts::avatar_button(app, ui, AVATAR).tab_stop(Stop::Profile);
-                });
+                destination_button(app, ui, &palette, Destination::Settings, PLATE);
+                ui.add_space(GAP);
+                add_button(app, ui, &palette);
             });
     });
     let rect = response.response.rect;
@@ -288,6 +305,37 @@ fn show_list_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             }
         },
     );
+}
+
+/// The add-account button at the foot of the rail: a plate with a plus that
+/// opens the account switcher's menu, listing the accounts and the ways to
+/// add another.
+fn add_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
+    let label = gettext(app.locale, "Add account");
+    let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), PLATE), Sense::hover());
+    let plate = Rect::from_center_size(cell.center(), Vec2::splat(PLATE));
+    let response = ui
+        .interact(plate, egui::Id::new("add-account"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    theme::reveal_focus(&response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
+    });
+    if ui.is_rect_visible(plate) {
+        let hovered = response.hovered() || response.has_focus();
+        if hovered {
+            widgets::highlight_card(ui, palette, plate, palette.surface_hover);
+        }
+        let tint = if hovered { palette.text } else { palette.secondary };
+        let scale = if response.is_pointer_button_down_on() {
+            0.92
+        } else {
+            1.0
+        };
+        theme::paint_icon(ui, Icon::Plus, plate, ICON * scale, tint);
+    }
+    let response = response.on_hover_text(label).tab_stop(Stop::Profile);
+    super::accounts::menu(app, &response);
 }
 
 /// One destination: its icon on a rounded plate, lit as the selected chat

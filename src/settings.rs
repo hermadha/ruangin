@@ -562,7 +562,7 @@ impl Default for Settings {
             font: FontChoice::System,
             custom_titlebar: false,
             interface_language: None,
-            custom_theme: None,
+            custom_theme: Some("Soft Dark.json".into()),
             custom_theme_cache: None,
             system_theme_cache: None,
             zoom: 1.0,

@@ -142,7 +142,55 @@ fn entries(app: &mut App) -> Vec<Entry> {
         .collect()
 }
 
-fn menu(app: &mut App, button: &egui::Response) {
+/// The account rail of the Rambox-style layout: each account its own avatar
+/// down the rail, the open one ringed in the accent colour, unread chats
+/// badged, one click switching to it.
+pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let entries = entries(app);
+    for entry in &entries {
+        let label = if entry.current {
+            format!("{}\n{}", entry.name, gettext(app.locale, "Current account"))
+        } else {
+            entry.detail.clone()
+        };
+        let response = ui
+            .vertical_centered(|ui| {
+                ui.push_id(("account-rail", entry.id.clone()), |ui| {
+                    widgets::clickable_avatar(
+                        ui,
+                        &palette,
+                        &entry.name,
+                        &entry.me,
+                        ROW_AVATAR,
+                        entry.picture.as_deref(),
+                        &label,
+                    )
+                })
+                .inner
+            })
+            .inner
+            .on_hover_text(label)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if entry.current {
+            ui.painter().circle_stroke(
+                response.rect.center(),
+                ROW_AVATAR / 2.0 + 3.0,
+                egui::Stroke::new(2.0, palette.accent),
+            );
+        }
+        if entry.unread > 0 {
+            let at = response.rect.right_top() + vec2(-3.0, 3.0);
+            widgets::unread_indicator(ui, &palette, at, entry.unread, false, entry.muted);
+        }
+        if response.clicked() && !entry.current {
+            app.actions.push(Action::SwitchAccount(entry.id.clone()));
+        }
+        ui.add_space(8.0);
+    }
+}
+
+pub(crate) fn menu(app: &mut App, button: &egui::Response) {
     let palette = app.palette;
     let popup_id = button.id.with("popup");
     if app.account_menu {
