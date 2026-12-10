@@ -1263,6 +1263,12 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
             info.current_text_value = Some(selected.to_owned());
             info
         });
+        #[cfg(any(test, feature = "demo"))]
+        super::focus::name_button(
+            ui.ctx(),
+            &crate::i18n::gettext(app.locale, "Theme"),
+            response.response.id,
+        );
         if theme::soft_button(
             ui,
             &palette,
@@ -1994,7 +2000,7 @@ fn toggle(
     let palette = app.palette;
     let mut value = *field(&mut app.settings);
     let mut changed = false;
-    widgets::setting_row(ui, &palette, label, description, |ui| {
+    widgets::setting_row_reserving(ui, &palette, label, description, 56.0, |ui| {
         let response = widgets::switch(ui, &palette, &mut value);
         theme::reveal_focus(&response);
         response.widget_info(|| {
@@ -2018,7 +2024,7 @@ fn account_toggle(
     let palette = app.palette;
     let mut value = *field(&mut app.account_mut().settings);
     let mut changed = false;
-    widgets::setting_row(ui, &palette, label, description, |ui| {
+    widgets::setting_row_reserving(ui, &palette, label, description, 56.0, |ui| {
         let response = widgets::switch(ui, &palette, &mut value);
         theme::reveal_focus(&response);
         response.widget_info(|| {
@@ -2195,6 +2201,10 @@ fn theme_option(ui: &mut egui::Ui, palette: &theme::Palette, text: &str, selecte
             text,
         )
     });
+    // The tour clicks palette options by name, and the popup is the only place
+    // they exist, so register them like buttons.
+    #[cfg(any(test, feature = "demo"))]
+    super::focus::name_button(ui.ctx(), text, response.id);
     response.clicked()
 }
 

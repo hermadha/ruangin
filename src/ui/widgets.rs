@@ -1185,9 +1185,23 @@ pub fn setting_row(
     description: &str,
     control: impl FnOnce(&mut Ui),
 ) {
+    setting_row_reserving(ui, palette, label, description, 260.0, control);
+}
+
+/// A [`setting_row`] whose control needs `reserve` points beside the text:
+/// a switch needs far less than a combo box, and the title should use the
+/// room the control does not.
+pub fn setting_row_reserving(
+    ui: &mut Ui,
+    palette: &Palette,
+    label: &str,
+    description: &str,
+    reserve: f32,
+    control: impl FnOnce(&mut Ui),
+) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.set_width((ui.available_width() - 260.0).max(120.0));
+            ui.set_width((ui.available_width() - reserve).max(120.0));
             rich_text(ui, label, theme::medium(14.0), palette.text);
             if !description.is_empty() {
                 let description = line(

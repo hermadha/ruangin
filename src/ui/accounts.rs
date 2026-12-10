@@ -150,6 +150,11 @@ pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
     let entries = entries(app);
     for entry in &entries {
         let label = if entry.current {
+            gettext(app.locale, "Switch account").into_owned()
+        } else {
+            entry.detail.clone()
+        };
+        let hover = if entry.current {
             format!("{}\n{}", entry.name, gettext(app.locale, "Current account"))
         } else {
             entry.detail.clone()
@@ -170,8 +175,10 @@ pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
                 .inner
             })
             .inner
-            .on_hover_text(label)
+            .on_hover_text(hover)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        #[cfg(any(test, feature = "demo"))]
+        super::focus::name_button(ui.ctx(), &label, response.id);
         if entry.current {
             ui.painter().circle_stroke(
                 response.rect.center(),
@@ -183,7 +190,12 @@ pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
             let at = response.rect.right_top() + vec2(-3.0, 3.0);
             widgets::unread_indicator(ui, &palette, at, entry.unread, false, entry.muted);
         }
-        if response.clicked() && !entry.current {
+        if entry.current {
+            // The ringed account opens the switcher, where every account has
+            // its bell and its row. The menu has to be built every frame, not
+            // only on the click, or it would never draw.
+            menu(app, &response);
+        } else if response.clicked() {
             app.actions.push(Action::SwitchAccount(entry.id.clone()));
         }
         ui.add_space(20.0);

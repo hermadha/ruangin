@@ -14821,6 +14821,19 @@ mod tests {
         render(&mut app, &ctx);
         app.composer = "unsent draft".into();
         let picture = preview_frame(&mut app, &ctx, vec![]);
+        // The redesign added round controls elsewhere in the window (account
+        // avatars, rail buttons), so only circles on the photo's centre line
+        // and beside it are the arrows.
+        let stage = |shapes: &[egui::epaint::ClippedShape]| -> Vec<egui::Rect> {
+            controls(shapes)
+                .into_iter()
+                .filter(|rect| {
+                    rect.center().x > picture.left() - 140.0
+                        && rect.center().x < picture.right() + 140.0
+                        && (rect.center().y - picture.center().y).abs() < 4.0
+                })
+                .collect()
+        };
         let initial = app
             .image_preview
             .as_ref()
@@ -14834,7 +14847,7 @@ mod tests {
             vec![egui::Event::PointerMoved(egui::pos2(5.0, 5.0))],
         );
         assert!(
-            controls(&hidden).is_empty(),
+            stage(&hidden).is_empty(),
             "outside the modal hides the arrows"
         );
         let beside = egui::pos2(picture.left() - 5.0, picture.center().y);
@@ -14845,7 +14858,7 @@ mod tests {
             vec![egui::Event::PointerMoved(beside)],
         );
         assert!(
-            controls(&hidden).len() == 2,
+            stage(&hidden).len() == 2,
             "the stage beside the photo also shows the arrows"
         );
         frame_sized(
@@ -14855,7 +14868,7 @@ mod tests {
             vec![egui::Event::PointerMoved(picture.center())],
         );
         let shown = frame_sized(&mut app, &ctx, 780.0, vec![]);
-        let buttons = controls(&shown);
+        let buttons = stage(&shown);
         assert_eq!(buttons.len(), 2);
         assert!(
             buttons[0].left() < picture.left() && buttons[1].right() > picture.right(),
@@ -14869,7 +14882,7 @@ mod tests {
         frame_sized(&mut app, &ctx, 780.0, vec![egui::Event::PointerMoved(next)]);
         let hovered = frame_sized(&mut app, &ctx, 780.0, vec![]);
         assert_eq!(
-            controls(&hovered).len(),
+            stage(&hovered).len(),
             2,
             "hovering an arrow keeps it visible"
         );
@@ -14890,7 +14903,7 @@ mod tests {
             vec![egui::Event::PointerMoved(picture.center())],
         );
         let shown = frame_sized(&mut app, &ctx, 780.0, vec![]);
-        let buttons = controls(&shown);
+        let buttons = stage(&shown);
         assert_eq!(buttons.len(), 2);
         assert_eq!(
             buttons, original_buttons,
@@ -14922,13 +14935,13 @@ mod tests {
         );
         let zoomed = frame_sized(&mut app, &ctx, 780.0, vec![]);
         assert_eq!(
-            controls(&zoomed).len(),
+            stage(&zoomed).len(),
             2,
             "a zoomed photo keeps its arrows"
         );
         let gone = frame_sized(&mut app, &ctx, 780.0, vec![egui::Event::PointerGone]);
         assert!(
-            controls(&gone).is_empty(),
+            stage(&gone).is_empty(),
             "leaving the window hides the arrows"
         );
     }
@@ -21784,11 +21797,14 @@ mod tests {
             .read_response(destination_id(Destination::Locked))
             .expect("Locked joins the rail's bottom group")
             .rect;
-        let settings = ctx
-            .read_response(destination_id(Destination::Settings))
+        let more = ctx
+            .read_response(egui::Id::new("rail-more"))
             .unwrap()
             .rect;
-        assert!(locked.bottom() <= settings.top());
+        assert!(locked.bottom() <= more.top());
+        // Settings lives on the other rail now, so More only has to stay in
+        // the window with the rest of the rail's foot.
+        assert!(more.bottom() <= ctx.content_rect().bottom());
         let chips: Vec<_> = crate::model::ChatFilter::EVERY
             .into_iter()
             .map(|filter| {
@@ -22869,8 +22885,6 @@ mod tests {
                 Stop::Messages,
                 Stop::Chats,
                 Stop::Calls,
-                Stop::Starred,
-                Stop::Archived,
                 Stop::Locked,
                 Stop::Settings,
                 Stop::Profile,
@@ -22986,8 +23000,6 @@ mod tests {
                         Stop::Messages,
                         Stop::Chats,
                         Stop::Calls,
-                        Stop::Starred,
-                        Stop::Archived,
                         Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
@@ -24173,7 +24185,7 @@ mod long_chat_tests {
             .expect("the off-screen selection anchor remains copyable");
         assert!(copied.contains(&format!("Row {anchor} ")), "{copied:?}");
         assert!(copied.contains("Second line 🦊 café"), "{copied:?}");
-        let selected: Vec<i64> = copied
+        let mut selected: Vec<i64> = copied
             .lines()
             .filter_map(|line| {
                 line.split_once("Row ")?
@@ -24184,6 +24196,19 @@ mod long_chat_tests {
                     .ok()
             })
             .collect();
+        // A line of a message body may quote another row ("Row 12 …"), so keep
+        // only the unbroken run of rows around the anchor that was clicked.
+        if let Some(pos) = selected.iter().position(|row| *row == anchor) {
+            let mut low = pos;
+            while low > 0 && selected[low - 1] == selected[low] - 1 {
+                low -= 1;
+            }
+            let mut high = pos;
+            while high + 1 < selected.len() && selected[high + 1] == selected[high] + 1 {
+                high += 1;
+            }
+            selected = selected[low..=high].to_vec();
+        }
         assert!(
             selected.len() >= 5,
             "the selection crosses several messages"

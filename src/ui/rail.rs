@@ -282,7 +282,10 @@ pub fn show_right(app: &mut App, ui: &mut egui::Ui) {
     let response = panel.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let width = ui.available_width();
-        ui.add_space(GAP);
+        // The rail runs to the window's top edge, so the first plate would
+        // sit under the OS caption buttons; start below them instead.
+        let caption = crate::theme::caption_footprint(ui.ctx()).height;
+        ui.add_space(GAP.max(caption));
         // Starred and Archived stay out of the front rail: the "More"
         // button below opens them, so the rail itself shows only Chats,
         // Calls, and Locked (while there are locked chats).
@@ -519,6 +522,8 @@ fn more_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
     });
+    #[cfg(any(test, feature = "demo"))]
+    super::focus::name_button(ui.ctx(), &label, response.id);
     if ui.is_rect_visible(plate) {
         let hovered = response.hovered() || response.has_focus();
         if hovered {

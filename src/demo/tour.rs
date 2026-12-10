@@ -373,12 +373,19 @@ fn script() -> Vec<Cue> {
         32.5,
         Key(egui::Key::Comma, command(), "Ctrl + , · Settings"),
     );
-    add(33.0, Move(Label("Dark")));
-    add(33.35, Click(left));
-    add(33.5, Move(Label("Light")));
-    add(33.85, Click(left));
+    add(32.9, Move(Button("Theme")));
+    // The pointer needs the whole glide to reach the combo, or the click
+    // lands beside it and the menu never opens.
+    add(33.3, Click(left));
+    add(33.6, Move(Label("Dark")));
+    add(33.95, Click(left));
+    // Picking a palette closes the popup; open it again for the next choice.
+    add(34.1, Move(Button("Theme")));
+    add(34.4, Click(left));
+    add(34.7, Move(Label("Light")));
+    add(35.0, Click(left));
     add(
-        34.5,
+        35.4,
         Key(egui::Key::Escape, Modifiers::NONE, "Esc · Back to chats"),
     );
     add(
@@ -393,12 +400,16 @@ fn script() -> Vec<Cue> {
         37.5,
         Key(egui::Key::Comma, command(), "Ctrl + , · Settings"),
     );
-    add(38.0, Move(Label("Light")));
-    add(38.35, Click(left));
-    add(38.5, Move(Label("Dark")));
-    add(38.85, Click(left));
+    add(38.0, Move(Button("Theme")));
+    add(38.4, Click(left));
+    add(38.7, Move(Label("Light")));
+    add(39.05, Click(left));
+    add(39.2, Move(Button("Theme")));
+    add(39.5, Click(left));
+    add(39.8, Move(Label("Dark")));
+    add(40.1, Click(left));
     add(
-        39.2,
+        40.5,
         Key(egui::Key::Escape, Modifiers::NONE, "Esc · Back to chats"),
     );
     for (start, text) in [
@@ -874,9 +885,11 @@ mod tests {
         output.textures_delta.clear();
     }
     fn click(app: &mut App, tour: &mut Tour, ctx: &egui::Context, label: &str) {
-        let pos = *tour
-            .labels
-            .get(label)
+        // Registered buttons first: a translated label can belong to a heading
+        // next to the control, and clicking the heading does nothing.
+        let pos = crate::ui::focus::named_button(ctx, label)
+            .and_then(|id| ctx.read_response(id).map(|response| response.rect.center()))
+            .or_else(|| tour.labels.get(label).copied())
             .unwrap_or_else(|| panic!("missing {label}"));
         for pressed in [true, false] {
             frame(
@@ -1812,8 +1825,11 @@ mod tests {
         for _ in 0..3 {
             frame(&mut app, &mut tour, &ctx, Vec::new());
         }
+        click(&mut app, &mut tour, &ctx, "Theme");
         click(&mut app, &mut tour, &ctx, "Dark");
-        let menu_pos = tour.labels["Nord"];
+        // Picking a choice closes the popup, so open it again to scroll it.
+        click(&mut app, &mut tour, &ctx, "Theme");
+        let menu_pos = tour.labels["Dark"];
         for name in [
             "Follow system",
             "Light",
@@ -1853,6 +1869,37 @@ mod tests {
                 "missing theme choice {name}"
             );
         }
+        // The list keeps gliding after the last wheel notch, so wait for Nord's
+        // row to hold still before clicking it, or the click lands on the
+        // choice that slides into its old place.
+        let mut last = None;
+        let mut still = 0;
+        for _ in 0..40 {
+            frame(
+                &mut app,
+                &mut tour,
+                &ctx,
+                vec![Event::PointerMoved(menu_pos)],
+            );
+            let now = tour.labels.get("Nord").copied();
+            if now.is_some() && now == last {
+                still += 1;
+                if still >= 2 {
+                    break;
+                }
+            } else {
+                still = 0;
+            }
+            last = now;
+        }
+        click(&mut app, &mut tour, &ctx, "Nord");
+        assert_eq!(app.settings.custom_theme.as_deref(), Some("Nord.json"));
+        assert_eq!(
+            app.palette.window,
+            egui::Color32::from_rgb(0x2e, 0x34, 0x40)
+        );
+        // Choosing Nord also closed the popup; reopen to leave it behind.
+        click(&mut app, &mut tour, &ctx, "Theme");
         for _ in 0..20 {
             if tour.labels.contains_key("Follow system") {
                 break;
@@ -1872,13 +1919,26 @@ mod tests {
                 ],
             );
         }
-        click(&mut app, &mut tour, &ctx, "Nord");
-        assert_eq!(app.settings.custom_theme.as_deref(), Some("Nord.json"));
-        assert_eq!(
-            app.palette.window,
-            egui::Color32::from_rgb(0x2e, 0x34, 0x40)
-        );
-        click(&mut app, &mut tour, &ctx, "Nord");
+        let mut last = None;
+        let mut still = 0;
+        for _ in 0..40 {
+            frame(
+                &mut app,
+                &mut tour,
+                &ctx,
+                vec![Event::PointerMoved(menu_pos)],
+            );
+            let now = tour.labels.get("Follow system").copied();
+            if now.is_some() && now == last {
+                still += 1;
+                if still >= 2 {
+                    break;
+                }
+            } else {
+                still = 0;
+            }
+            last = now;
+        }
         click(&mut app, &mut tour, &ctx, "Follow system");
         assert!(app.settings.custom_theme.is_none());
         assert_eq!(app.settings.theme, ThemeChoice::System);

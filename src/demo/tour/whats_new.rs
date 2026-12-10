@@ -278,10 +278,15 @@ pub(super) fn script() -> Vec<Cue> {
     add(76.8, esc("Esc · Close the list"));
     add(77.2, Key(K::F, command(), "Ctrl + F · Search settings"));
     add(80.4, esc("Esc · Clear the search"));
-    add(81.0, Move(Label("Dark")));
-    add(81.4, Click(left));
-    add(81.9, Move(Label("Light")));
+    add(80.8, Move(Button("Theme")));
+    add(81.2, Click(left));
+    add(81.5, Move(Label("Dark")));
+    add(81.85, Click(left));
+    // The popup closes on a pick, so reopen it before the next one.
+    add(82.0, Move(Button("Theme")));
     add(82.3, Click(left));
+    add(82.6, Move(Label("Light")));
+    add(82.9, Click(left));
     add(83.2, esc("Esc · Back to chats"));
 
     for (start, text) in [
