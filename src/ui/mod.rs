@@ -178,8 +178,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
         if full_list {
             chats::show(app, ui);
         }
-        rail::show_right(app, ui);
-    }
+        }
     let search_overlay = pane::show(app, ui);
     let info_overlay = info::show(app, ui);
     egui::CentralPanel::default()

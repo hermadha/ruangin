@@ -334,14 +334,31 @@ pub fn clickable_avatar(
     picture: Option<&Path>,
     label: &str,
 ) -> egui::Response {
+    clickable_avatar_rounded(ui, palette, name, id, size, picture, label, size / 2.0)
+}
+
+/// A clickable avatar with square-ish corners, as Rambox draws its app
+/// icons on the rail. The hit area and the focus ring are the same as
+/// `clickable_avatar`'s; only the picture's corners differ.
+#[allow(clippy::too_many_arguments)]
+pub fn clickable_avatar_rounded(
+    ui: &mut Ui,
+    palette: &Palette,
+    name: &str,
+    id: &str,
+    size: f32,
+    picture: Option<&Path>,
+    label: &str,
+    radius: f32,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     theme::reveal_focus(&response);
-    theme::focus_outline(ui, response.id, rect, size / 2.0);
+    theme::focus_outline(ui, response.id, rect, radius);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
     if ui.is_rect_visible(rect) {
-        paint_avatar(ui, palette, rect, name, id, picture);
+        paint_avatar_rounded(ui, palette, rect, name, id, picture, radius);
     }
     response
 }
@@ -354,12 +371,26 @@ pub fn paint_avatar(
     id: &str,
     picture: Option<&Path>,
 ) {
+    paint_avatar_rounded(ui, palette, rect, name, id, picture, rect.width() / 2.0);
+}
+
+/// `paint_avatar` with corners of `radius`: a circle at half the width, the
+/// rounded squares Rambox's rail uses otherwise.
+pub fn paint_avatar_rounded(
+    ui: &Ui,
+    palette: &Palette,
+    rect: Rect,
+    name: &str,
+    id: &str,
+    picture: Option<&Path>,
+    radius: f32,
+) {
     let size = rect.width();
     let mut painted = false;
     if let Some(picture) = picture {
         let image = file_image(ui, picture)
             .fit_to_exact_size(Vec2::splat(size))
-            .corner_radius(size / 2.0);
+            .corner_radius(radius);
         if let Ok(egui::load::TexturePoll::Ready { .. }) =
             image.load_for_size(ui.ctx(), Vec2::splat(size))
         {
@@ -369,7 +400,7 @@ pub fn paint_avatar(
     }
     if !painted {
         let fill = palette.avatar(crate::util::hue(id));
-        ui.painter().circle_filled(rect.center(), size / 2.0, fill);
+        ui.painter().rect_filled(rect, radius, fill);
         if crate::model::ChatKind::from_id(id) == crate::model::ChatKind::Group {
             theme::paint_icon(ui, Icon::Users, rect, size * 0.5, Color32::WHITE);
         } else {

@@ -428,7 +428,6 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                         "Hide the chat list (Ctrl+B)"
                     },
                 )
-                .tab_stop(Stop::Sidebar)
                 .clicked()
                 {
                     app.actions.push(Action::ToggleSidebar);
@@ -1980,10 +1979,9 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
         focused
     });
     // The rail itself scrolls in a short window. The inner scroll area has
-    // consumed the avatar's focus target; reveal its viewport in the outer
-    // one as well, so a focused avatar cannot stay clipped by the rail.
+    // consumed the avatar's focus target; reveal the avatar in the outer one
+    // as well, so a focused avatar cannot stay clipped by the rail.
     if let Some(mut focused) = output.inner {
-        focused.rect = output.inner_rect;
         focused.interact_rect = focused.rect.intersect(ui.clip_rect());
         theme::reveal_focus_in(ui, &focused);
     }
@@ -2872,8 +2870,8 @@ mod tests {
             "the rail draws the second chat too"
         );
         assert!(
-            (rect.width() - compact_width(&ctx)).abs() < 1.0,
-            "an avatar cell is one panel wide, not {} points",
+            (rect.width() - crate::ui::rail::ACCOUNTS_WIDTH).abs() < 1.0,
+            "an avatar cell is as wide as the accounts' column, not {} points",
             rect.width()
         );
         let position = rect.center();

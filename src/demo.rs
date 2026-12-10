@@ -2618,6 +2618,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.scroll_to_bottom = true;
             }
             "settings" => app.page = Page::Settings,
+            "status" => app.page = Page::Status,
             // The account on screen's own settings, the second tab.
             "settings-account" => {
                 app.page = Page::Settings;
@@ -22885,6 +22886,7 @@ mod tests {
                 Stop::Messages,
                 Stop::Chats,
                 Stop::Calls,
+                Stop::Status,
                 Stop::Locked,
                 Stop::Settings,
                 Stop::Profile,
@@ -23000,6 +23002,7 @@ mod tests {
                         Stop::Messages,
                         Stop::Chats,
                         Stop::Calls,
+                        Stop::Status,
                         Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
@@ -25773,7 +25776,7 @@ mod rail_tests {
         drawn
     }
 
-    /// Opens the right rail's More menu and clicks the item labelled
+    /// Opens the rail's More menu and clicks the item labelled
     /// `label`, the way Starred and Archived are reached now.
     fn click_more(app: &mut App, ctx: &egui::Context, width: f32, label: &str) {
         let more = ctx
@@ -25786,21 +25789,22 @@ mod rail_tests {
             "the More menu opens"
         );
         let drawn = text_positions(app, ctx, width, Vec::new());
-        // The menu sits over the right rail; a page title of the same name
-        // stays on the left.
+        // The menu opens beside the More button at the foot of the rail; a
+        // page title of the same name stays in the header above.
         let item = drawn
             .iter()
             .rev()
-            .find(|(text, rect)| text == label && rect.center().x > 1000.0)
+            .find(|(text, rect)| text == label && rect.top() >= more.top())
             .map(|(_, rect)| *rect)
             .unwrap_or_else(|| panic!("the More menu draws {label}"));
         click(app, ctx, width, item.center());
     }
 
-    /// The rail stands at the window's left edge beside the list, with Chats
-    /// and Calls at the right rail's top and Settings and our avatar at the
-    /// left rail's foot; with the list hidden, the chats' avatars fill the
-    /// left rail between the two. On macOS it starts below the traffic lights.
+    /// The rail stands at the window's left edge beside the list: Chats,
+    /// Calls and Status down its outer column, the accounts centred beside
+    /// them, Settings and our avatar at its foot; with the list hidden, the
+    /// chats' avatars fill the accounts' column. On macOS it starts below
+    /// the traffic lights.
     #[test]
     fn the_rail_carries_the_destinations_with_the_list_shown_or_hidden() {
         for macos in [false, true] {
@@ -25811,20 +25815,10 @@ mod rail_tests {
                 (rail.width() - crate::ui::chats::compact_width(&ctx)).abs() < 1.0,
                 "{macos}: as wide as the collapsed list was: {rail:?}"
             );
-            let right = recorded(&ctx, rail::right_rect_id()).expect("the right rail is drawn");
-            assert!(
-                (right.right() - 1180.0).abs() < 1.0,
-                "{macos}: at the right edge: {right:?}"
-            );
-            assert!((right.width() - rail.width()).abs() < 1.0);
             let header = list_header(&ctx).expect("the list is drawn");
             assert!(
                 header.left() >= rail.right(),
                 "{macos}: the list is beside it"
-            );
-            assert!(
-                header.right() <= right.left(),
-                "{macos}: the list ends at the right rail"
             );
             let top = [Destination::Chats, Destination::Calls]
                 .map(|destination| destination_rect(&ctx, destination));
@@ -25835,11 +25829,12 @@ mod rail_tests {
                 .read_response(egui::Id::new("rail-more"))
                 .expect("the More button is drawn")
                 .rect;
-            for rect in top.iter().chain([&more]) {
-                assert!(right.contains_rect(*rect), "{macos}: {rect:?} in {right:?}");
-            }
-            for rect in [&settings, &me] {
+            for rect in top.iter().chain([&more, &settings, &me]) {
                 assert!(rail.contains_rect(*rect), "{macos}: {rect:?} in {rail:?}");
+                assert!(
+                    rect.center().x < rail.left() + crate::ui::rail::WIDTH / 2.0,
+                    "{macos}: {rect:?} in the destinations' column"
+                );
             }
             assert!(
                 top[0].bottom() <= top[1].top(),
@@ -25849,10 +25844,10 @@ mod rail_tests {
                 top[1].bottom() < more.top(),
                 "{macos}: the top group above the foot"
             );
-            // More closes the right rail, a plate and a gap below Locked.
+            // More sits over Settings, a gap between them.
             assert!(
-                (right.bottom() - more.bottom() - 8.0).abs() < 0.5,
-                "{macos}: More and the edge 8 points apart: {more:?} {right:?}"
+                (settings.top() - more.bottom() - 8.0).abs() < 0.5,
+                "{macos}: More a gap above Settings: {more:?} {settings:?}"
             );
             assert!(
                 (me.top() - settings.bottom() - 8.0).abs() < 0.5
@@ -25986,6 +25981,7 @@ mod rail_tests {
                     let expected = vec![
                         Stop::Chats,
                         Stop::Calls,
+                        Stop::Status,
                         Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
@@ -26026,16 +26022,8 @@ mod rail_tests {
                             continue;
                         };
                         let response = ctx.read_response(id).unwrap();
-                        // The rail the control lives in: Chats, Calls, Locked
-                        // and More on the right; Settings and the account
-                        // button on the left.
-                        let on_right = response.rect.center().x > size.x / 2.0;
-                        let mut viewport = if on_right {
-                            recorded(&ctx, rail::right_rect_id()).unwrap()
-                        } else {
-                            rail_rect(&ctx).unwrap()
-                        };
-                        if !on_right && crate::theme::traffic_light_inset(&ctx) > 0.0 {
+                        let mut viewport = rail_rect(&ctx).unwrap();
+                        if crate::theme::traffic_light_inset(&ctx) > 0.0 {
                             // Under the lights, whether they sit over the
                             // rail or in the strip above it.
                             viewport.min.y = viewport
@@ -26108,6 +26096,42 @@ mod rail_tests {
                 assert_eq!(stop_rect(&ctx, Stop::Profile), Some(profile));
             }
         }
+    }
+
+    /// The plus in the accounts column opens the same menu the avatar does.
+    #[test]
+    fn the_plus_opens_the_account_menu() {
+        let (mut app, ctx) = open("chat", false);
+        let plus = ctx
+            .read_response(egui::Id::new("add-account"))
+            .expect("the plus is drawn")
+            .rect;
+        click(&mut app, &ctx, 1180.0, plus.center());
+        assert!(
+            egui::Popup::is_id_open(&ctx, egui::Id::new("add-account").with("popup")),
+            "the plus opens the account menu"
+        );
+    }
+
+    /// The Status destination opens the status page, which draws its own
+    /// header and either the runs or the empty state.
+    #[test]
+    fn the_status_destination_opens_the_status_page() {
+        let (mut app, ctx) = open("chat", false);
+        let status = destination_rect(&ctx, Destination::Status);
+        click(&mut app, &ctx, 1180.0, status.center());
+        assert_eq!(app.page, Page::Status, "Status is the page");
+        let drawn = text_positions(&mut app, &ctx, 1180.0, Vec::new());
+        assert!(
+            drawn.iter().any(|(text, _)| text == "Status"),
+            "the page names itself"
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|(text, _)| text == "Refresh" || text == "No status updates"),
+            "the page offers its refresh or says there are no updates"
+        );
     }
 
     /// The Calls page's chips, All and Missed, are the chat list's own,
@@ -26224,7 +26248,7 @@ mod rail_tests {
         assert!(recorded(&ctx, calls::filter_chip_id(CallFilter::Missed)).is_some());
     }
 
-    /// Archived opens from the right rail's More menu, lit while the archive
+    /// Archived opens from the rail's More menu, lit while the archive
     /// fills the list column, and Chats leads back; it is no rail button and
     /// the chip row has no Archived.
     #[test]
@@ -26384,7 +26408,7 @@ mod rail_tests {
         assert_eq!(app.page, Page::Chats);
         assert_eq!(app.open_chat.as_deref(), Some(chat.as_str()));
 
-        // Starred opens from the right rail's More menu.
+        // Starred opens from the rail's More menu.
         click_more(&mut app, &ctx, 1180.0, "Starred messages");
         assert!(app.show_starred && Destination::Starred.lit(&app));
         click_more(&mut app, &ctx, 1180.0, "Starred messages");

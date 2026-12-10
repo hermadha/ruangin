@@ -1,9 +1,9 @@
-//! The navigation rail on the left of the chat list, as WhatsApp's desktop
-//! clients have it: Chats and Calls at the top; Starred, Archived and Locked
-//! chats (while there are any), Settings and our own avatar (the account
-//! switcher) at the bottom. While the chat list is hidden, the chats'
-//! avatars fill the rail between the two, so every chat is still one click
-//! away. Beside the list they would only repeat it.
+//! The navigation rail on the left of the chat list: Chats, Calls and Status
+//! down its outer column, the accounts beside them in the middle, and
+//! Settings, More and our own avatar (the account switcher) at the foot.
+//! While the chat list is hidden, the chats' avatars fill the accounts'
+//! column, so every chat is still one click away. Beside the list they
+//! would only repeat it.
 
 use egui::{Frame, Margin, Rect, Sense, Vec2, vec2};
 
@@ -15,8 +15,12 @@ use crate::theme::{self, Icon, Palette};
 use super::focus::{Stop, TabStop};
 use super::widgets;
 
-/// Width of the rail, on every platform.
-pub const WIDTH: f32 = 52.0;
+/// Width of the rail, on every platform: the destinations' column and the
+/// accounts' beside it.
+pub const WIDTH: f32 = 100.0;
+/// The column the destinations hug: the window's left edge.
+const NAV_WIDTH: f32 = 44.0;
+pub(crate) const ACCOUNTS_WIDTH: f32 = WIDTH - NAV_WIDTH;
 /// Height of one destination at the top: the list header's title and
 /// search field sit level with Chats and Calls.
 const CELL: f32 = 48.0;
@@ -25,13 +29,9 @@ const PLATE: f32 = 36.0;
 /// A destination's icon.
 const ICON: f32 = 20.0;
 /// Our avatar at the foot of the rail.
-const AVATAR: f32 = 32.0;
 /// Space above the first destination, as the list header's own margin, and
 /// between the bottom group's plates, the avatar and the window's edge.
 const GAP: f32 = 8.0;
-/// The least height the chats' avatars take. If the rail cannot fit this
-/// and both groups, the whole rail scrolls below the window buttons.
-const MIN_AVATARS: f32 = 64.0;
 /// Width of the line between the destinations and the chats' avatars.
 const DIVIDER: f32 = 24.0;
 /// How far below the window's top the macOS traffic lights end, centred as
@@ -43,10 +43,6 @@ pub(crate) fn rect_id() -> egui::Id {
     egui::Id::new("nav-rail")
 }
 
-/// Where the right rail was laid out, for layout tests.
-pub(crate) fn right_rect_id() -> egui::Id {
-    egui::Id::new("nav-rail-right-rect")
-}
 
 /// Stable id of a destination's button, for tests and the demo.
 pub fn destination_id(destination: Destination) -> egui::Id {
@@ -77,6 +73,11 @@ pub enum Destination {
 }
 
 impl Destination {
+    /// The three that head the rail, in order.
+    pub fn chats_calls_status() -> [Self; 3] {
+        [Self::Chats, Self::Calls, Self::Status]
+    }
+
     /// Whether the window shows this destination now: its icon is lit.
     pub fn lit(self, app: &App) -> bool {
         let chats = app.page == Page::Chats && !app.show_starred;
@@ -163,9 +164,10 @@ impl Destination {
     }
 }
 
-/// The rail as a fixed panel on the left, with the chats' avatars between
-/// its two groups. `hidden` says the chat list is hidden: the rail then
-/// offers to show it again and stands beside the conversation.
+/// The rail as a fixed panel on the left, in two columns: Chats, Calls and
+/// Status hug the window's edge, the accounts sit beside them, centred in
+/// the rail. `hidden` says the chat list is hidden: the rail then offers to
+/// show it again and the chats' avatars fill the accounts' column.
 pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     let palette = app.palette;
     // Its own panel id: sharing the list's would hand that resizable panel
@@ -178,12 +180,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     let response = panel.show(ui, |ui| {
         // The avatars keep the spacing they always had; the rest is tight.
         let row_gap = ui.spacing().item_spacing.y;
-        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
         let width = ui.available_width();
         if super::macos_title_strip(app, ui.ctx()) {
-            // The lights have a strip of their own above the rail. Its
-            // destinations stay where they are beside the list.
-            let below = (LIGHTS_CLEARANCE - super::title_strip_height(ui.ctx())).max(GAP);
+            // The lights have a strip of their own above the rail, so its
+            // destinations start a strip lower than they do beside the list.
+            let below = LIGHTS_CLEARANCE;
             let (strip, _) = ui.allocate_exact_size(vec2(width, below), Sense::hover());
             super::titlebar_drag(ui, strip);
         } else if theme::traffic_light_inset(ui.ctx()) > 0.0 {
@@ -193,22 +195,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             let (strip, _) = ui.allocate_exact_size(vec2(width, LIGHTS_CLEARANCE), Sense::hover());
             super::titlebar_drag(ui, strip);
         } else {
-            ui.add_space(GAP);
+            // The caption row Ruangin draws runs across the window's own top,
+            // so the rail's first avatar — and the badge above it — start
+            // under it instead of being cut by the window's edge.
+            let caption = theme::caption_footprint(ui.ctx()).height.max(GAP);
+            let (strip, _) = ui.allocate_exact_size(vec2(width, caption), Sense::hover());
+            super::titlebar_drag(ui, strip);
         }
-        // Settings and the add-account button close the rail, always on
-        // screen whatever the account count.
-        let foot = 2.0 * (PLATE + GAP) + GAP;
-        let accounts = app.accounts.len().max(1) as f32;
-        // The accounts head the rail, a divider under them, then the
-        // settings and add buttons at the foot.
-        let minimum = accounts * (AVATAR + GAP)
-            + GAP
-            + foot
-            + if hidden {
-                CELL + GAP + MIN_AVATARS
-            } else {
-                0.0
-            };
+        let minimum = nav_minimum(app).max(accounts_minimum(app));
         let height = ui.available_height().max(minimum);
         egui::ScrollArea::vertical()
             .id_salt("navigation-rail")
@@ -219,44 +213,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
-                // The accounts are the rail: one click switches, the open
-                // one ringed and unread chats badged. The switcher's menu is
-                // reachable from the add button at the foot.
-                super::accounts::account_rail(app, ui);
-                ui.add_space(GAP / 2.0);
-                let line = Rect::from_center_size(
-                    ui.cursor().min + vec2(width / 2.0, 0.0),
-                    vec2(DIVIDER, 1.0),
-                );
-                ui.painter().rect_filled(line, 0.0, palette.outline);
-                ui.add_space(GAP / 2.0);
-                if hidden {
-                    // A cell of its own under Calls: nothing above it moves
-                    // when the list comes and goes.
-                    show_list_button(app, ui, &palette);
-                    ui.add_space(GAP / 2.0);
-                    let line = Rect::from_center_size(
-                        ui.cursor().min + vec2(width / 2.0, 0.0),
-                        vec2(DIVIDER, 1.0),
-                    );
-                    ui.painter().rect_filled(line, 0.0, palette.outline);
-                    ui.add_space(GAP / 2.0);
-                    let middle = (ui.available_height() - foot).max(MIN_AVATARS);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     ui.allocate_ui_with_layout(
-                        vec2(width, middle),
+                        vec2(NAV_WIDTH, height),
                         egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.y = row_gap;
-                            super::chats::compact_list(app, ui);
-                        },
+                        |ui| nav_column(app, ui, &palette),
                     );
-                }
-                let rest = (ui.available_height() - foot).max(0.0);
-                ui.add_space(rest);
-                ui.add_space(GAP);
-                destination_button(app, ui, &palette, Destination::Settings, PLATE);
-                ui.add_space(GAP);
-                add_button(app, ui, &palette);
+                    ui.allocate_ui_with_layout(
+                        vec2(ACCOUNTS_WIDTH, height),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| accounts_column(app, ui, &palette, height, hidden, row_gap),
+                    );
+                });
             });
     });
     let rect = response.response.rect;
@@ -268,58 +237,96 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     }
 }
 
-/// The navigation rail on the right: Chats and Calls at the top, level with
-/// the list header; Starred, Archived and Locked chats (while there are any)
-/// at the foot. It mirrors the accounts, settings and add buttons on the
-/// left rail.
-pub fn show_right(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    let panel = egui::Panel::right("nav-rail-right")
-        .resizable(false)
-        .exact_size(WIDTH)
-        .show_separator_line(false)
-        .frame(Frame::new().fill(palette.rail()).inner_margin(Margin::ZERO));
-    let response = panel.show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let width = ui.available_width();
-        // The rail runs to the window's top edge, so the first plate would
-        // sit under the OS caption buttons; start below them instead.
-        let caption = crate::theme::caption_footprint(ui.ctx()).height;
-        ui.add_space(GAP.max(caption));
-        // Starred and Archived stay out of the front rail: the "More"
-        // button below opens them, so the rail itself shows only Chats,
-        // Calls, and Locked (while there are locked chats).
-        let locked = Destination::Locked.offered(app);
-        let foot = (if locked { 2.0 } else { 1.0 }) * (PLATE + GAP) + GAP;
-        let minimum = 2.0 * CELL + foot;
-        let height = ui.available_height().max(minimum);
-        egui::ScrollArea::vertical()
-            .id_salt("navigation-rail-right")
-            .auto_shrink([false, false])
-            .min_scrolled_height(0.0)
-            .show(ui, |ui| {
-                ui.set_height(height);
-                for destination in [Destination::Chats, Destination::Calls] {
-                    destination_button(app, ui, &palette, destination, CELL);
-                }
-                let line = Rect::from_center_size(
-                    ui.cursor().min + vec2(width / 2.0, 0.0),
-                    vec2(DIVIDER, 1.0),
-                );
-                ui.painter().rect_filled(line, 0.0, palette.outline);
-                ui.add_space(GAP / 2.0);
-                let rest = (ui.available_height() - foot).max(0.0);
-                ui.add_space(rest);
-                if locked {
-                    ui.add_space(GAP);
-                    destination_button(app, ui, &palette, Destination::Locked, PLATE);
-                }
-                ui.add_space(GAP);
-                more_button(app, ui, &palette);
-            });
-    });
-    let rect = response.response.rect;
-    ui.ctx().data_mut(|data| data.insert_temp(right_rect_id(), rect));
+/// The destinations down the left edge: Chats, Calls and Status over the
+/// list's own header, then the bottom group — Locked, More and Settings —
+/// and our own avatar at the foot.
+fn nav_column(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
+    for destination in Destination::chats_calls_status() {
+        destination_button(app, ui, palette, destination, CELL);
+    }
+    ui.add_space(GAP / 2.0);
+    separator(ui, palette);
+    ui.add_space(GAP / 2.0);
+    let rest = (ui.available_height() - foot_height(app)).max(0.0);
+    ui.add_space(rest);
+    if Destination::Locked.offered(app) {
+        destination_button(app, ui, palette, Destination::Locked, PLATE);
+        ui.add_space(GAP);
+    }
+    show_list_button(app, ui, palette);
+    ui.add_space(GAP);
+    more_button(app, ui, palette);
+    ui.add_space(GAP);
+    destination_button(app, ui, palette, Destination::Settings, PLATE);
+    ui.add_space(GAP);
+    super::accounts::avatar_button(app, ui, PLATE);
+    ui.add_space(GAP);
+}
+
+/// The accounts down the second column, centred in the rail, with Rambox's
+/// add tile under them.
+fn accounts_column(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    height: f32,
+    hidden: bool,
+    row_gap: f32,
+) {
+    let rows = app.accounts.len().max(1) as f32;
+    let block = rows * super::accounts::rail_row_height() + GAP + PLATE;
+    // Beside the list the accounts sit in the middle of the rail. With the
+    // list hidden the chats' avatars follow them, so they start at the top.
+    let centred = if hidden { 0.0 } else { (height - block) / 2.0 };
+    ui.add_space(centred.max(0.0));
+    super::accounts::account_rail(app, ui);
+    ui.add_space(GAP);
+    add_button(app, ui, palette);
+    if hidden {
+        // A cell of its own under the add tile: nothing above it moves when
+        // the list comes and goes.
+        ui.add_space(GAP);
+        separator(ui, palette);
+        let rest = ui.available_height();
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), rest),
+            egui::Layout::top_down(egui::Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = row_gap;
+                super::chats::compact_list(app, ui);
+            },
+        );
+    }
+}
+
+/// The least height the destinations' column takes: the three at the top,
+/// their divider, and the bottom group.
+fn nav_minimum(app: &App) -> f32 {
+    3.0 * CELL + GAP + foot_height(app)
+}
+
+/// The least height the accounts' column takes: every account row, the add
+/// tile, and the gap between them.
+fn accounts_minimum(app: &App) -> f32 {
+    app.accounts.len().max(1) as f32 * super::accounts::rail_row_height() + GAP + PLATE
+}
+
+/// The bottom group's height: Locked while any chat is locked, the list
+/// toggle while the list is hidden, More, Settings and our own avatar.
+fn foot_height(app: &App) -> f32 {
+    let locked = if Destination::Locked.offered(app) {
+        PLATE + GAP
+    } else {
+        0.0
+    };
+    locked + CELL + GAP + 2.0 * (PLATE + GAP) + PLATE + GAP
+}
+
+/// The line between two groups, as wide as the rail's own divider.
+fn separator(ui: &mut egui::Ui, palette: &Palette) {
+    let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    let line = Rect::from_center_size(cell.center(), vec2(DIVIDER, 1.0));
+    ui.painter().rect_filled(line, 0.0, palette.outline);
 }
 
 /// The plate under the open destination: the active surface washed with the
@@ -379,7 +386,9 @@ fn add_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         };
         theme::paint_icon(ui, Icon::Plus, plate, ICON * scale, tint);
     }
-    let response = response.on_hover_text(label).tab_stop(Stop::Profile);
+    // The avatar at the foot holds the Profile tab stop; the plus opens the
+    // same menu under the pointer, so it needn't claim the stop twice.
+    let response = response.on_hover_text(label);
     super::accounts::menu(app, &response);
 }
 
@@ -508,9 +517,9 @@ fn destination_button(
     }
 }
 
-/// The "More" button at the foot of the right rail. Starred and Archived
-/// open from here instead of the front rail, so the rail itself stays to
-/// Chats, Calls, and Locked.
+/// The "More" button at the foot of the rail. Starred and Archived open from
+/// here instead of the front rail, so the rail itself stays to Chats, Calls
+/// and Status.
 fn more_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     let label = gettext(app.locale, "More");
     let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), PLATE), Sense::hover());
@@ -532,27 +541,19 @@ fn more_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         let tint = if hovered { palette.text } else { palette.secondary };
         theme::paint_icon(ui, Icon::Ellipsis, plate, ICON, tint);
     }
-    let response = response.on_hover_text(label).tab_stop(Stop::Sidebar);
+    let response = response.on_hover_text(label);
 
-    let status_label = gettext(app.locale, "Status");
     let starred_label = gettext(app.locale, "Starred messages");
     let archived_label = gettext(app.locale, "Archived");
     let width = widgets::menu_width(
         ui,
-        &[
-            status_label.as_ref(),
-            starred_label.as_ref(),
-            archived_label.as_ref(),
-        ],
+        &[starred_label.as_ref(), archived_label.as_ref()],
         true,
     );
     egui::Popup::menu(&response)
         .width(width)
         .frame(widgets::menu_frame(palette))
         .show(|ui| {
-            if widgets::menu_item(ui, palette, Some(Icon::CircleCheck), status_label.as_ref()) {
-                app.actions.extend(Destination::Status.actions(app));
-            }
             if widgets::menu_item(ui, palette, Some(Icon::Star), starred_label.as_ref()) {
                 app.actions.extend(Destination::Starred.actions(app));
             }

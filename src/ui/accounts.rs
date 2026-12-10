@@ -10,6 +10,7 @@ use crate::model::{AccountId, Action};
 use crate::settings::Network;
 use crate::theme::{self, Icon};
 
+use super::focus::TabStop;
 use super::widgets;
 
 /// Width of the switcher menu.
@@ -18,6 +19,18 @@ const MENU_WIDTH: f32 = 280.0;
 const ROW: f32 = 48.0;
 /// Avatar size in an account row.
 const ROW_AVATAR: f32 = 32.0;
+/// Room under each account tile on the rail: the same 32 + 20 rhythm the
+/// rail had before the tiles, so the layout below it does not move.
+const ROW_GAP: f32 = 20.0;
+/// Corner of an account tile. Rambox squares its rail icons off; a circle
+/// would read as a contact, which this rail is not.
+const TILE_RADIUS: f32 = 10.0;
+/// How far the lit plate under the open tile reaches past it.
+const PLATE_INSET: f32 = 4.0;
+/// Corner of that plate.
+const PLATE_RADIUS: u8 = 12;
+/// Height of the accent marker on the rail's edge.
+const MARKER: f32 = 18.0;
 /// Side of the notifications button at the end of an account row.
 const BELL: f32 = 28.0;
 
@@ -55,7 +68,8 @@ pub fn avatar_button(app: &mut App, ui: &mut egui::Ui, size: f32) -> egui::Respo
     };
     let response = response
         .on_hover_text(tooltip)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .tab_stop(super::focus::Stop::Profile);
     if let Some(step) = wheel_step(app, ui, &response) {
         app.actions.push(Action::CycleAccount(step));
     }
@@ -142,15 +156,25 @@ fn entries(app: &mut App) -> Vec<Entry> {
         .collect()
 }
 
-/// The account rail of the Rambox-style layout: each account its own avatar
-/// down the rail, the open one ringed in the accent colour, unread chats
-/// badged, one click switching to it.
+/// The account rail of the Rambox-style layout: each account its own tile
+/// down the rail, the open one lit with the accent marker Rambox puts beside
+/// its active app, unread chats badged, one click switching to it.
+/// The height of one account row in the rail: its avatar and the gap under
+/// it.
+pub(crate) fn rail_row_height() -> f32 {
+    ROW_AVATAR + ROW_GAP
+}
+
 pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let entries = entries(app);
     for entry in &entries {
         let label = if entry.current {
-            gettext(app.locale, "Switch account").into_owned()
+            format!(
+                "{} · {}",
+                entry.name,
+                gettext(app.locale, "Current account")
+            )
         } else {
             entry.detail.clone()
         };
@@ -159,46 +183,104 @@ pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
         } else {
             entry.detail.clone()
         };
+        // The cell keeps every row the same height, so the accounts, the add
+        // tile under them and the destination icons line up in one column.
+        let (cell, _) = ui.allocate_exact_size(
+            vec2(ui.available_width(), ROW_AVATAR + ROW_GAP),
+            egui::Sense::hover(),
+        );
+        let tile = Rect::from_center_size(cell.center(), Vec2::splat(ROW_AVATAR));
         let response = ui
-            .vertical_centered(|ui| {
-                ui.push_id(("account-rail", entry.id.clone()), |ui| {
-                    widgets::clickable_avatar(
-                        ui,
-                        &palette,
-                        &entry.name,
-                        &entry.me,
-                        ROW_AVATAR,
-                        entry.picture.as_deref(),
-                        &label,
-                    )
-                })
-                .inner
-            })
-            .inner
+            .interact(
+                tile,
+                ui.id().with(("account-rail", entry.id.as_str())),
+                egui::Sense::click(),
+            )
             .on_hover_text(hover)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
+        });
         #[cfg(any(test, feature = "demo"))]
         super::focus::name_button(ui.ctx(), &label, response.id);
+        // Rambox's rail: the selected app sits on a lit plate with an accent
+        // marker on the rail's edge; the one under the pointer lifts too.
+        let plate = tile.expand(PLATE_INSET);
         if entry.current {
-            ui.painter().circle_stroke(
-                response.rect.center(),
-                ROW_AVATAR / 2.0 + 3.0,
-                egui::Stroke::new(2.0, palette.accent),
+            ui.painter().rect_filled(
+                plate,
+                egui::CornerRadius::same(PLATE_RADIUS),
+                theme::blend(palette.surface_active, palette.text, 0.08),
+            );
+            let marker = Rect::from_min_size(
+                pos2(cell.left() + 1.0, cell.center().y - MARKER / 2.0),
+                vec2(3.0, MARKER),
+            );
+            ui.painter()
+                .rect_filled(marker, egui::CornerRadius::same(2), palette.accent);
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(
+                plate,
+                egui::CornerRadius::same(PLATE_RADIUS),
+                palette.surface_hover,
+            );
+        }
+        theme::focus_outline(ui, response.id, tile, TILE_RADIUS);
+        if ui.is_rect_visible(tile) {
+            widgets::paint_avatar_rounded(
+                ui,
+                &palette,
+                tile,
+                &entry.name,
+                &entry.me,
+                entry.picture.as_deref(),
+                TILE_RADIUS,
             );
         }
         if entry.unread > 0 {
             let at = response.rect.right_top() + vec2(-3.0, 3.0);
             widgets::unread_indicator(ui, &palette, at, entry.unread, false, entry.muted);
         }
-        if entry.current {
-            // The ringed account opens the switcher, where every account has
-            // its bell and its row. The menu has to be built every frame, not
-            // only on the click, or it would never draw.
-            menu(app, &response);
-        } else if response.clicked() {
+        if response.clicked() && !entry.current {
             app.actions.push(Action::SwitchAccount(entry.id.clone()));
         }
-        ui.add_space(20.0);
+        // A right click on any tile is Rambox's quick menu for that app:
+        // switch to it, mute it, or open its settings.
+        egui::Popup::context_menu(&response)
+            .width(MENU_WIDTH)
+            .frame(widgets::menu_frame(&palette))
+            .show(|ui| quick_menu(app, ui, entry));
+    }
+}
+
+/// Rambox's per-app quick menu, on the account tile it belongs to.
+fn quick_menu(app: &mut App, ui: &mut egui::Ui, entry: &Entry) {
+    let palette = app.palette;
+    ui.label(egui::RichText::new(&entry.name).strong());
+    let switch = gettext(app.locale, "Switch to this account");
+    if !entry.current
+        && widgets::menu_item(ui, &palette, Some(Icon::User), &switch)
+    {
+        app.actions.push(Action::SwitchAccount(entry.id.clone()));
+        ui.close();
+    }
+    let (icon, label) = if entry.muted {
+        (Icon::Bell, gettext(app.locale, "Unmute notifications"))
+    } else {
+        (Icon::BellOff, gettext(app.locale, "Mute notifications"))
+    };
+    if widgets::menu_item(ui, &palette, Some(icon), &label) {
+        app.actions.push(Action::SetAccountNotifications(
+            entry.id.clone(),
+            entry.muted,
+        ));
+        ui.close();
+    }
+    widgets::menu_separator(ui, &palette);
+    let settings = gettext(app.locale, "Account settings");
+    if widgets::menu_item(ui, &palette, Some(Icon::Settings), &settings) {
+        app.actions.push(Action::ToggleSettings);
+        ui.close();
     }
 }
 
