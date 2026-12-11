@@ -1,6 +1,7 @@
-//! The navigation rail on the left of the chat list: Chats, Calls and Status
-//! down its outer column, the accounts beside them in the middle, and
-//! Settings, More and our own avatar (the account switcher) at the foot.
+//! The navigation rail on the left of the chat list: the accounts' column
+//! hugs the window's edge and the destinations — Chats, Calls and Status —
+//! sit beside it, both starting at the top. Settings, More and the list
+//! toggle stand at the foot of the destinations' column.
 //! While the chat list is hidden, the chats' avatars fill the accounts'
 //! column, so every chat is still one click away. Beside the list they
 //! would only repeat it.
@@ -15,10 +16,10 @@ use crate::theme::{self, Icon, Palette};
 use super::focus::{Stop, TabStop};
 use super::widgets;
 
-/// Width of the rail, on every platform: the destinations' column and the
-/// accounts' beside it.
+/// Width of the rail, on every platform: the accounts' column and the
+/// destinations' beside it.
 pub const WIDTH: f32 = 100.0;
-/// The column the destinations hug: the window's left edge.
+/// The column the destinations hug, on the rail's right.
 const NAV_WIDTH: f32 = 44.0;
 pub(crate) const ACCOUNTS_WIDTH: f32 = WIDTH - NAV_WIDTH;
 /// Height of one destination at the top: the list header's title and
@@ -42,7 +43,6 @@ const LIGHTS_CLEARANCE: f32 = theme::TOP_BAR_HEIGHT / 2.0 + 12.0;
 pub(crate) fn rect_id() -> egui::Id {
     egui::Id::new("nav-rail")
 }
-
 
 /// Stable id of a destination's button, for tests and the demo.
 pub fn destination_id(destination: Destination) -> egui::Id {
@@ -216,14 +216,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.allocate_ui_with_layout(
+                        vec2(ACCOUNTS_WIDTH, height),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| accounts_column(app, ui, &palette, hidden, row_gap),
+                    );
+                    ui.allocate_ui_with_layout(
                         vec2(NAV_WIDTH, height),
                         egui::Layout::top_down(egui::Align::Center),
                         |ui| nav_column(app, ui, &palette),
-                    );
-                    ui.allocate_ui_with_layout(
-                        vec2(ACCOUNTS_WIDTH, height),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| accounts_column(app, ui, &palette, height, hidden, row_gap),
                     );
                 });
             });
@@ -237,9 +237,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     }
 }
 
-/// The destinations down the left edge: Chats, Calls and Status over the
-/// list's own header, then the bottom group — Locked, More and Settings —
-/// and our own avatar at the foot.
+/// The destinations down the right of the accounts' column: Chats, Calls and
+/// Status over the list's own header, then the bottom group — Locked, More
+/// and Settings.
 fn nav_column(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     for destination in Destination::chats_calls_status() {
         destination_button(app, ui, palette, destination, CELL);
@@ -259,26 +259,17 @@ fn nav_column(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     ui.add_space(GAP);
     destination_button(app, ui, palette, Destination::Settings, PLATE);
     ui.add_space(GAP);
-    super::accounts::avatar_button(app, ui, PLATE);
-    ui.add_space(GAP);
 }
 
-/// The accounts down the second column, centred in the rail, with Rambox's
-/// add tile under them.
+/// The accounts down the first column, hugging the window's edge from the
+/// top, with Rambox's add tile under them.
 fn accounts_column(
     app: &mut App,
     ui: &mut egui::Ui,
     palette: &Palette,
-    height: f32,
     hidden: bool,
     row_gap: f32,
 ) {
-    let rows = app.accounts.len().max(1) as f32;
-    let block = rows * super::accounts::rail_row_height() + GAP + PLATE;
-    // Beside the list the accounts sit in the middle of the rail. With the
-    // list hidden the chats' avatars follow them, so they start at the top.
-    let centred = if hidden { 0.0 } else { (height - block) / 2.0 };
-    ui.add_space(centred.max(0.0));
     super::accounts::account_rail(app, ui);
     ui.add_space(GAP);
     add_button(app, ui, palette);
@@ -312,14 +303,14 @@ fn accounts_minimum(app: &App) -> f32 {
 }
 
 /// The bottom group's height: Locked while any chat is locked, the list
-/// toggle while the list is hidden, More, Settings and our own avatar.
+/// toggle while the list is hidden, More and Settings.
 fn foot_height(app: &App) -> f32 {
     let locked = if Destination::Locked.offered(app) {
         PLATE + GAP
     } else {
         0.0
     };
-    locked + CELL + GAP + 2.0 * (PLATE + GAP) + PLATE + GAP
+    locked + CELL + GAP + 2.0 * (PLATE + GAP) + GAP
 }
 
 /// The line between two groups, as wide as the rail's own divider.
@@ -378,7 +369,11 @@ fn add_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         if hovered {
             widgets::highlight_card(ui, palette, plate, palette.surface_hover);
         }
-        let tint = if hovered { palette.text } else { palette.secondary };
+        let tint = if hovered {
+            palette.text
+        } else {
+            palette.secondary
+        };
         let scale = if response.is_pointer_button_down_on() {
             0.92
         } else {
@@ -386,9 +381,11 @@ fn add_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         };
         theme::paint_icon(ui, Icon::Plus, plate, ICON * scale, tint);
     }
-    // The avatar at the foot holds the Profile tab stop; the plus opens the
-    // same menu under the pointer, so it needn't claim the stop twice.
-    let response = response.on_hover_text(label);
+    // The plus holds the Profile tab stop, as the avatar that used to stand
+    // at the foot of the rail did: both open the same account menu.
+    let response = response
+        .on_hover_text(label)
+        .tab_stop(super::focus::Stop::Profile);
     super::accounts::menu(app, &response);
 }
 
@@ -538,18 +535,18 @@ fn more_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         if hovered {
             widgets::highlight_card(ui, palette, plate, palette.surface_hover);
         }
-        let tint = if hovered { palette.text } else { palette.secondary };
+        let tint = if hovered {
+            palette.text
+        } else {
+            palette.secondary
+        };
         theme::paint_icon(ui, Icon::Ellipsis, plate, ICON, tint);
     }
     let response = response.on_hover_text(label);
 
     let starred_label = gettext(app.locale, "Starred messages");
     let archived_label = gettext(app.locale, "Archived");
-    let width = widgets::menu_width(
-        ui,
-        &[starred_label.as_ref(), archived_label.as_ref()],
-        true,
-    );
+    let width = widgets::menu_width(ui, &[starred_label.as_ref(), archived_label.as_ref()], true);
     egui::Popup::menu(&response)
         .width(width)
         .frame(widgets::menu_frame(palette))

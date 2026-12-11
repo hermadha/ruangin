@@ -5384,6 +5384,13 @@ impl Worker {
             return;
         }
         let Some(mut content) = classify(message) else {
+            // A thread whose first message is content we do not read (a bot's
+            // greeting, say) must still exist: creating it keeps the chat in
+            // the list, and the field can write to it.
+            if ChatKind::from_id(&chat) != ChatKind::Broadcast && !self.is_me(&chat) {
+                self.ensure_chat(&chat, push_name.as_deref());
+                self.emit_chat(&chat);
+            }
             return;
         };
         if let Content::PhoneOnly { live_location, .. } = &mut content
@@ -12976,6 +12983,28 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     if let Some(inner) = bot_replies::invoked(base) {
         return classify_base(inner);
     }
+    // Some kinds travel one level down inside a future-proof wrapper: a
+    // document sent with a caption, a poll of the newer schema, and the Q&A
+    // and share-limit notices. Their real content is the message it carries,
+    // so it is classified as if it had arrived on its own.
+    let wrapped = [
+        base.document_with_caption_message.as_option(),
+        base.poll_creation_message_v4.as_option(),
+        base.question_message.as_option(),
+        base.question_reply_message.as_option(),
+        base.limit_sharing_message.as_option(),
+        base.bot_invoke_message.as_option(),
+        base.bot_task_message.as_option(),
+        base.bot_forwarded_message.as_option(),
+        base.bot_platform_registration_success_message.as_option(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|wrapper| wrapper.message.as_option())
+    .next();
+    if let Some(inner) = wrapped {
+        return classify_base(inner);
+    }
     if let Some(text) = base.text_content() {
         let preview = base.extended_text_message.as_option().and_then(|extended| {
             let title = non_empty(&extended.title);
@@ -13119,6 +13148,8 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         .as_option()
         .or(base.poll_creation_message_v2.as_option())
         .or(base.poll_creation_message_v3.as_option())
+        .or(base.poll_creation_message_v5.as_option())
+        .or(base.poll_creation_message_v6.as_option())
     {
         return Some(Content::Poll {
             question: non_empty(&poll.name).unwrap_or_else(|| "Poll".to_owned()),
@@ -13160,8 +13191,73 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     if base.group_invite_message.is_set() {
         return unsupported("group invite");
     }
+    if let Some(event) = base.event_invite_message.as_option() {
+        let title = non_empty(&event.event_title).unwrap_or_else(|| "Event".to_owned());
+        let mut text = format!("📅 {title}");
+        if let Some(caption) = non_empty(&event.caption) {
+            text.push('\n');
+            text.push_str(&caption);
+        }
+        return Some(Content::Text {
+            text,
+            preview: None,
+        });
+    }
     if base.event_message.is_set() {
         return unsupported("event");
+    }
+    // A tap on a button, a row of a list or a template button comes back as
+    // its own kind. The choice belongs to the conversation like any other
+    // message, so it is shown as the text that was picked rather than as
+    // something the app cannot open.
+    let pick = |value: Option<&String>| {
+        value
+            .map(|text| text.trim())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let tapped = base
+        .buttons_response_message
+        .as_option()
+        .and_then(|reply| {
+            let tapped = match &reply.response {
+                Some(wa::message::buttons_response_message::Response::SelectedDisplayText(
+                    text,
+                )) => Some(text),
+                _ => None,
+            };
+            pick(tapped).or_else(|| pick(reply.selected_button_id.as_ref()))
+        })
+        .or_else(|| {
+            base.template_button_reply_message
+                .as_option()
+                .and_then(|reply| {
+                    pick(reply.selected_display_text.as_ref())
+                        .or_else(|| pick(reply.selected_id.as_ref()))
+                })
+        })
+        .or_else(|| {
+            base.list_response_message.as_option().and_then(|reply| {
+                pick(reply.title.as_ref())
+                    .or_else(|| pick(reply.description.as_ref()))
+                    .or_else(|| {
+                        reply
+                            .single_select_reply
+                            .as_option()
+                            .and_then(|single| pick(single.selected_row_id.as_ref()))
+                    })
+            })
+        })
+        .or_else(|| {
+            base.interactive_response_message
+                .as_option()
+                .and_then(|reply| pick(reply.body.as_option().and_then(|body| body.text.as_ref())))
+        });
+    if let Some(picked) = tapped {
+        return Some(Content::Interactive {
+            text: picked,
+            card: None,
+        });
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {
         return Some(stickers::sticker_pack_content(pack));

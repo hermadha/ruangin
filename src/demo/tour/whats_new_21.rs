@@ -239,8 +239,9 @@ pub(super) fn script() -> Vec<Cue> {
     add(43.6, Move(Label("Cancel")));
     add(44.0, Click(left));
 
-    // Mute one account from the switcher.
-    add(44.6, Move(Button("Switch account")));
+    // Mute one account from the switcher: the plus at the rail's left column
+    // opens the same menu the footer avatar used to.
+    add(44.6, Move(Widget("add-account")));
     add(45.0, Click(left));
     add(45.8, Move(Button("Mute notifications")));
     add(46.2, Click(left));
