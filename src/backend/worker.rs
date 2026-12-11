@@ -13247,9 +13247,9 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
                 .and_then(|reply| pick(reply.body.as_option().and_then(|body| body.text.as_ref())))
         });
     if let Some(picked) = tapped {
-        return Some(Content::Text {
+        return Some(Content::Interactive {
             text: picked,
-            preview: None,
+            card: None,
         });
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {

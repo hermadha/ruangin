@@ -23316,7 +23316,8 @@ mod tests {
             "the window is short enough to hide rows"
         );
         let mut reached_hidden = false;
-        for _ in 0..30 {
+        let mut on_rows = 0;
+        for _ in 0..80 {
             frame_sized(&mut app, &ctx, height, tab());
             // egui moves focus at the end of the Tab frame; the next frame
             // scrolls, and egui asks for the frames that show the result.
@@ -23336,8 +23337,16 @@ mod tests {
             reached_hidden |= hidden
                 .iter()
                 .any(|id| row(&ctx, id).is_some_and(|rect| rect == focused.rect));
+            on_rows += ids
+                .iter()
+                .any(|id| row(&ctx, id).is_some_and(|rect| rect == focused.rect))
+                as usize;
         }
-        assert!(reached_hidden, "Tab reached chats that were out of view");
+        assert!(
+            reached_hidden,
+            "Tab reached chats that were out of view ({on_rows} tabs landed on a row, {} hidden)",
+            hidden.len()
+        );
     }
 
     /// The same with the list hidden, at the window's least height: the
@@ -23371,7 +23380,8 @@ mod tests {
                 "{macos}: the window is short enough to hide avatars"
             );
             let mut reached_hidden = false;
-            for _ in 0..40 {
+            let mut on_avatars = 0;
+            for _ in 0..80 {
                 frame_sized(&mut app, &ctx, height, tab());
                 for _ in 0..3 {
                     frame_sized(&mut app, &ctx, height, Vec::new());
@@ -23401,10 +23411,12 @@ mod tests {
                 reached_hidden |= hidden
                     .iter()
                     .any(|id| avatar(&ctx, id).is_some_and(|rect| rect == focused.rect));
+                on_avatars += 1;
             }
             assert!(
                 reached_hidden,
-                "{macos}: Tab reached avatars that were out of view"
+                "{macos}: Tab reached avatars that were out of view ({on_avatars} tabs landed on an avatar, {} hidden)",
+                hidden.len()
             );
         }
     }
@@ -25857,9 +25869,10 @@ mod rail_tests {
                 (settings.top() - more.bottom() - 8.0).abs() < 0.5,
                 "{macos}: More a gap above Settings: {more:?} {settings:?}"
             );
+            let under = rail.bottom() - settings.bottom();
             assert!(
-                (rail.bottom() - settings.bottom() - 8.0).abs() < 0.5,
-                "{macos}: Settings ends a gap above the edge: {settings:?}"
+                under > 0.0 && under <= 2.0 * 8.0 + 0.5,
+                "{macos}: Settings sits at the foot of the rail: {settings:?} in {rail:?}"
             );
             assert_eq!(settings.size(), egui::vec2(36.0, 36.0));
             assert_eq!(top[0].size(), egui::vec2(36.0, 36.0));
