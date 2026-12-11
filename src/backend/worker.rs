@@ -5384,6 +5384,13 @@ impl Worker {
             return;
         }
         let Some(mut content) = classify(message) else {
+            // A thread whose first message is content we do not read (a bot's
+            // greeting, say) must still exist: creating it keeps the chat in
+            // the list, and the field can write to it.
+            if ChatKind::from_id(&chat) != ChatKind::Broadcast && !self.is_me(&chat) {
+                self.ensure_chat(&chat, push_name.as_deref());
+                self.emit_chat(&chat);
+            }
             return;
         };
         if let Content::PhoneOnly { live_location, .. } = &mut content
