@@ -13203,53 +13203,48 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     // its own kind. The choice belongs to the conversation like any other
     // message, so it is shown as the text that was picked rather than as
     // something the app cannot open.
+    let pick = |value: Option<&String>| {
+        value
+            .map(|text| text.trim())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
     let tapped = base
         .buttons_response_message
         .as_option()
         .and_then(|reply| {
-            let picked = match &reply.response {
+            let tapped = match &reply.response {
                 Some(wa::message::buttons_response_message::Response::SelectedDisplayText(
                     text,
-                )) => non_empty(text),
-                None => None,
+                )) => Some(text),
+                _ => None,
             };
-            picked.or_else(|| non_empty(&reply.selected_button_id))
+            pick(tapped).or_else(|| pick(reply.selected_button_id.as_ref()))
         })
         .or_else(|| {
             base.template_button_reply_message
                 .as_option()
                 .and_then(|reply| {
-                    non_empty(&reply.selected_display_text)
-                        .or_else(|| non_empty(&reply.selected_id))
+                    pick(reply.selected_display_text.as_ref())
+                        .or_else(|| pick(reply.selected_id.as_ref()))
                 })
         })
         .or_else(|| {
             base.list_response_message.as_option().and_then(|reply| {
-                non_empty(&reply.title)
-                    .or_else(|| non_empty(&reply.description))
+                pick(reply.title.as_ref())
+                    .or_else(|| pick(reply.description.as_ref()))
                     .or_else(|| {
                         reply
                             .single_select_reply
                             .as_option()
-                            .and_then(|single| non_empty(&single.selected_row_id))
+                            .and_then(|single| pick(single.selected_row_id.as_ref()))
                     })
             })
         })
         .or_else(|| {
             base.interactive_response_message
                 .as_option()
-                .and_then(|reply| {
-                    reply
-                        .body
-                        .as_option()
-                        .and_then(|body| non_empty(&body.text))
-                })
-                .or_else(|| {
-                    base.interactive_response_message
-                        .as_option()
-                        .and_then(|reply| reply.native_flow_response_message.as_option())
-                        .and_then(|flow| non_empty(&flow.name))
-                })
+                .and_then(|reply| pick(reply.body.as_option().and_then(|body| body.text.as_ref())))
         });
     if let Some(picked) = tapped {
         return Some(Content::Text {
