@@ -173,12 +173,15 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     if macos_title_strip(app, ui.ctx()) {
         title_strip(app, ui);
     }
-    if !narrow(ui.ctx()) && !crowded {
+    // Settings takes the window's whole width: the rail and the list step
+    // aside, so the page spans both edges while it is open.
+    let settings_full = app.page == Page::Settings;
+    if !narrow(ui.ctx()) && !crowded && !settings_full {
         rail::show(app, ui, !full_list);
         if full_list {
             chats::show(app, ui);
         }
-        }
+    }
     let search_overlay = pane::show(app, ui);
     let info_overlay = info::show(app, ui);
     egui::CentralPanel::default()

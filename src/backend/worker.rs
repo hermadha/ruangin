@@ -12976,6 +12976,28 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     if let Some(inner) = bot_replies::invoked(base) {
         return classify_base(inner);
     }
+    // Some kinds travel one level down inside a future-proof wrapper: a
+    // document sent with a caption, a poll of the newer schema, and the Q&A
+    // and share-limit notices. Their real content is the message it carries,
+    // so it is classified as if it had arrived on its own.
+    let wrapped = [
+        base.document_with_caption_message.as_option(),
+        base.poll_creation_message_v4.as_option(),
+        base.question_message.as_option(),
+        base.question_reply_message.as_option(),
+        base.limit_sharing_message.as_option(),
+        base.bot_invoke_message.as_option(),
+        base.bot_task_message.as_option(),
+        base.bot_forwarded_message.as_option(),
+        base.bot_platform_registration_success_message.as_option(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|wrapper| wrapper.message.as_option())
+    .next();
+    if let Some(inner) = wrapped {
+        return classify_base(inner);
+    }
     if let Some(text) = base.text_content() {
         let preview = base.extended_text_message.as_option().and_then(|extended| {
             let title = non_empty(&extended.title);
@@ -13119,6 +13141,8 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         .as_option()
         .or(base.poll_creation_message_v2.as_option())
         .or(base.poll_creation_message_v3.as_option())
+        .or(base.poll_creation_message_v5.as_option())
+        .or(base.poll_creation_message_v6.as_option())
     {
         return Some(Content::Poll {
             question: non_empty(&poll.name).unwrap_or_else(|| "Poll".to_owned()),
@@ -13160,8 +13184,78 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     if base.group_invite_message.is_set() {
         return unsupported("group invite");
     }
+    if let Some(event) = base.event_invite_message.as_option() {
+        let title = non_empty(&event.event_title).unwrap_or_else(|| "Event".to_owned());
+        let mut text = format!("📅 {title}");
+        if let Some(caption) = non_empty(&event.caption) {
+            text.push('\n');
+            text.push_str(&caption);
+        }
+        return Some(Content::Text {
+            text,
+            preview: None,
+        });
+    }
     if base.event_message.is_set() {
         return unsupported("event");
+    }
+    // A tap on a button, a row of a list or a template button comes back as
+    // its own kind. The choice belongs to the conversation like any other
+    // message, so it is shown as the text that was picked rather than as
+    // something the app cannot open.
+    let tapped = base
+        .buttons_response_message
+        .as_option()
+        .and_then(|reply| {
+            let picked = match &reply.response {
+                Some(wa::message::buttons_response_message::Response::SelectedDisplayText(
+                    text,
+                )) => non_empty(text),
+                None => None,
+            };
+            picked.or_else(|| non_empty(&reply.selected_button_id))
+        })
+        .or_else(|| {
+            base.template_button_reply_message
+                .as_option()
+                .and_then(|reply| {
+                    non_empty(&reply.selected_display_text)
+                        .or_else(|| non_empty(&reply.selected_id))
+                })
+        })
+        .or_else(|| {
+            base.list_response_message.as_option().and_then(|reply| {
+                non_empty(&reply.title)
+                    .or_else(|| non_empty(&reply.description))
+                    .or_else(|| {
+                        reply
+                            .single_select_reply
+                            .as_option()
+                            .and_then(|single| non_empty(&single.selected_row_id))
+                    })
+            })
+        })
+        .or_else(|| {
+            base.interactive_response_message
+                .as_option()
+                .and_then(|reply| {
+                    reply
+                        .body
+                        .as_option()
+                        .and_then(|body| non_empty(&body.text))
+                })
+                .or_else(|| {
+                    base.interactive_response_message
+                        .as_option()
+                        .and_then(|reply| reply.native_flow_response_message.as_option())
+                        .and_then(|flow| non_empty(&flow.name))
+                })
+        });
+    if let Some(picked) = tapped {
+        return Some(Content::Text {
+            text: picked,
+            preview: None,
+        });
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {
         return Some(stickers::sticker_pack_content(pack));
