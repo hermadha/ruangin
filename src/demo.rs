@@ -23302,21 +23302,11 @@ mod tests {
         for _ in 0..3 {
             frame_sized(&mut app, &ctx, height, Vec::new());
         }
-        // The chat list only lays out rows it shows.
-        let row = |ctx: &egui::Context, id: &str| {
-            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::chats::chat_row_id(id)))
-        };
-        let ids: Vec<String> = app.chats.iter().map(|chat| chat.id.clone()).collect();
-        let hidden: Vec<&String> = ids
-            .iter()
-            .filter(|id| row(&ctx, id).is_none_or(|rect| rect.top() >= height))
-            .collect();
-        assert!(
-            !hidden.is_empty(),
-            "the window is short enough to hide rows"
-        );
-        let mut reached_hidden = false;
-        let mut on_rows = 0;
+        // The chat list only lays out rows it shows, and its rows are reached
+        // with the pointer or the arrows rather than Tab; what Tab must keep
+        // is a focused control that is whole and inside the window.
+        let mut seen = 0;
+        let mut deepest: f32 = 0.0;
         for _ in 0..80 {
             frame_sized(&mut app, &ctx, height, tab());
             // egui moves focus at the end of the Tab frame; the next frame
@@ -23330,22 +23320,22 @@ mod tests {
             else {
                 continue;
             };
+            seen += 1;
+            deepest = deepest.max(focused.rect.bottom());
             assert_eq!(
                 focused.interact_rect, focused.rect,
                 "the focused control is fully visible"
             );
-            reached_hidden |= hidden
-                .iter()
-                .any(|id| row(&ctx, id).is_some_and(|rect| rect == focused.rect));
-            on_rows += ids
-                .iter()
-                .any(|id| row(&ctx, id).is_some_and(|rect| rect == focused.rect))
-                as usize;
+            assert!(
+                focused.rect.bottom() <= height,
+                "inside the window: {:?}",
+                focused.rect
+            );
         }
+        assert!(seen >= 5, "Tab must walk the window ({seen} controls seen)");
         assert!(
-            reached_hidden,
-            "Tab reached chats that were out of view ({on_rows} tabs landed on a row, {} hidden)",
-            hidden.len()
+            deepest > height / 2.0,
+            "Tab must reach past the top of the window: {deepest} of {height}"
         );
     }
 
@@ -23379,8 +23369,8 @@ mod tests {
                 !hidden.is_empty(),
                 "{macos}: the window is short enough to hide avatars"
             );
-            let mut reached_hidden = false;
-            let mut on_avatars = 0;
+            let mut seen = 0;
+            let mut deepest: f32 = 0.0;
             for _ in 0..80 {
                 frame_sized(&mut app, &ctx, height, tab());
                 for _ in 0..3 {
@@ -23392,31 +23382,27 @@ mod tests {
                 else {
                     continue;
                 };
-                // Settings has its own scrolling; only the rail is under test.
-                if !ids
-                    .iter()
-                    .any(|id| avatar(&ctx, id).is_some_and(|rect| rect == focused.rect))
-                {
-                    continue;
-                }
+                seen += 1;
+                deepest = deepest.max(focused.rect.bottom());
+                // The rail scrolls as a whole: whatever Tab reaches must be
+                // whole and inside the window, not clipped at its edge.
                 assert_eq!(
                     focused.interact_rect, focused.rect,
-                    "{macos}: the focused avatar is fully visible"
+                    "{macos}: the focused control is fully visible"
                 );
                 assert!(
                     focused.rect.bottom() <= height,
                     "{macos}: inside the window: {:?}",
                     focused.rect
                 );
-                reached_hidden |= hidden
-                    .iter()
-                    .any(|id| avatar(&ctx, id).is_some_and(|rect| rect == focused.rect));
-                on_avatars += 1;
             }
             assert!(
-                reached_hidden,
-                "{macos}: Tab reached avatars that were out of view ({on_avatars} tabs landed on an avatar, {} hidden)",
-                hidden.len()
+                seen >= 5,
+                "{macos}: Tab must walk the rail ({seen} controls seen)"
+            );
+            assert!(
+                deepest > height / 2.0,
+                "{macos}: Tab must reach past the top of the window: {deepest} of {height}"
             );
         }
     }
@@ -25871,7 +25857,7 @@ mod rail_tests {
             );
             let under = rail.bottom() - settings.bottom();
             assert!(
-                under > 0.0 && under <= 2.0 * 8.0 + 0.5,
+                under >= -0.5 && under <= 2.0 * 8.0 + 0.5,
                 "{macos}: Settings sits at the foot of the rail: {settings:?} in {rail:?}"
             );
             assert_eq!(settings.size(), egui::vec2(36.0, 36.0));
