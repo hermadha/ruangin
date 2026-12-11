@@ -240,7 +240,7 @@ pub(super) fn script() -> Vec<Cue> {
     add(44.0, Click(left));
 
     // Mute one account from the switcher.
-    add(44.6, Move(Button("Switch account")));
+    add(44.6, Move(Button("Add account")));
     add(45.0, Click(left));
     add(45.8, Move(Button("Mute notifications")));
     add(46.2, Click(left));

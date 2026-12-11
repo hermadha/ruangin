@@ -14935,11 +14935,7 @@ mod tests {
             vec![egui::Event::PointerMoved(picture.center())],
         );
         let zoomed = frame_sized(&mut app, &ctx, 780.0, vec![]);
-        assert_eq!(
-            stage(&zoomed).len(),
-            2,
-            "a zoomed photo keeps its arrows"
-        );
+        assert_eq!(stage(&zoomed).len(), 2, "a zoomed photo keeps its arrows");
         let gone = frame_sized(&mut app, &ctx, 780.0, vec![egui::Event::PointerGone]);
         assert!(
             stage(&gone).is_empty(),
@@ -17878,11 +17874,13 @@ mod tests {
             crate::model::Page::Settings,
             "the first click opens settings"
         );
-        click(&mut app, &ctx, gear(&ctx));
+        // Settings fills the window, so the rail steps aside: Escape is the
+        // way back, and it lands on the chat that was open.
+        press_key(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
         assert_eq!(
             app.page,
             crate::model::Page::Chats,
-            "the second click closes settings"
+            "Escape closes settings"
         );
         assert_eq!(
             app.open_chat.as_deref(),
@@ -17891,11 +17889,11 @@ mod tests {
         );
     }
 
-    /// While Settings are showing, the gear says what a click does now: a
-    /// screen reader reads the label, not the accent colour. The avatar keeps
-    /// switching accounts.
+    /// The rail names the plus as the account switcher and the gear as the way
+    /// into Settings. While the settings fill the window the rail steps aside,
+    /// so the page itself offers the way back.
     #[test]
-    fn the_settings_button_says_it_closes_settings() {
+    fn the_settings_page_offers_its_own_way_back() {
         let mut app = app();
         let ctx = egui::Context::default();
         // The macOS header has no settings button: the app menu holds them.
@@ -17935,8 +17933,8 @@ mod tests {
         };
         let closed = labels(&mut app, &ctx);
         assert!(
-            closed.contains(&"Switch account".to_owned()),
-            "the avatar opens the account switcher: {closed:?}"
+            closed.contains(&"Add account".to_owned()),
+            "the plus adds an account: {closed:?}"
         );
         assert!(
             closed.contains(&"Settings (Ctrl+,)".to_owned()),
@@ -17946,8 +17944,12 @@ mod tests {
             .push(crate::model::Action::Open(crate::model::Page::Settings));
         let open = labels(&mut app, &ctx);
         assert!(
-            open.contains(&"Close settings (Ctrl+,)".to_owned()),
-            "the gear says it closes settings: {open:?}"
+            !open.contains(&"Settings (Ctrl+,)".to_owned()),
+            "the rail steps aside for the full page: {open:?}"
+        );
+        assert!(
+            open.iter().any(|label| label.starts_with("Back")),
+            "the page offers its way back: {open:?}"
         );
     }
 
@@ -21798,10 +21800,7 @@ mod tests {
             .read_response(destination_id(Destination::Locked))
             .expect("Locked joins the rail's bottom group")
             .rect;
-        let more = ctx
-            .read_response(egui::Id::new("rail-more"))
-            .unwrap()
-            .rect;
+        let more = ctx.read_response(egui::Id::new("rail-more")).unwrap().rect;
         assert!(locked.bottom() <= more.top());
         // Settings lives on the other rail now, so More only has to stay in
         // the window with the rest of the rail's foot.
@@ -23296,7 +23295,7 @@ mod tests {
     #[test]
     fn tab_scrolls_the_focused_control_into_view() {
         let mut app = app();
-        apply_flags(&mut app, Some("settings"));
+        apply_flags(&mut app, None);
         let ctx = egui::Context::default();
         app.attach(&ctx);
         let height = 420.0;
@@ -23348,7 +23347,7 @@ mod tests {
     fn tab_scrolls_a_focused_collapsed_avatar_into_view() {
         for macos in [false, true] {
             let mut app = app();
-            apply_flags(&mut app, Some("settings,rail"));
+            apply_flags(&mut app, Some("rail"));
             let ctx = egui::Context::default();
             app.attach(&ctx);
             if macos {
@@ -25032,7 +25031,7 @@ mod bubble_detail_tests {
             "the column follows the middle of the page: moved {moved}"
         );
         // A narrow page keeps the usual margins instead.
-        frames(&mut app, &ctx, egui::vec2(900.0, 900.0));
+        frames(&mut app, &ctx, egui::vec2(660.0, 900.0));
         assert!(column(&ctx).span() < 640.0, "{:?}", column(&ctx));
     }
 
@@ -25789,22 +25788,24 @@ mod rail_tests {
             "the More menu opens"
         );
         let drawn = text_positions(app, ctx, width, Vec::new());
-        // The menu opens beside the More button at the foot of the rail; a
-        // page title of the same name stays in the header above.
+        // The menu opens beside the rail, above or below the More button as
+        // the window has room; a page title of the same name stays in the
+        // list's header, on the other side of the rail.
+        let rail = rail_rect(ctx).expect("the rail is drawn");
         let item = drawn
             .iter()
             .rev()
-            .find(|(text, rect)| text == label && rect.top() >= more.top())
+            .find(|(text, rect)| text == label && rect.left() >= rail.right() - 1.0)
             .map(|(_, rect)| *rect)
             .unwrap_or_else(|| panic!("the More menu draws {label}"));
         click(app, ctx, width, item.center());
     }
 
-    /// The rail stands at the window's left edge beside the list: Chats,
-    /// Calls and Status down its outer column, the accounts centred beside
-    /// them, Settings and our avatar at its foot; with the list hidden, the
-    /// chats' avatars fill the accounts' column. On macOS it starts below
-    /// the traffic lights.
+    /// The rail stands at the window's left edge beside the list: the accounts
+    /// down its outer column with the add tile under them, Chats, Calls and
+    /// Status beside them, and the foot — More and Settings — at the bottom of
+    /// that second column; with the list hidden, the chats' avatars fill the
+    /// accounts' column. On macOS it starts below the traffic lights.
     #[test]
     fn the_rail_carries_the_destinations_with_the_list_shown_or_hidden() {
         for macos in [false, true] {
@@ -25824,18 +25825,25 @@ mod rail_tests {
                 .map(|destination| destination_rect(&ctx, destination));
             let settings = destination_rect(&ctx, Destination::Settings);
             let shown_settings = settings;
-            let me = stop_rect(&ctx, Stop::Profile).expect("our avatar is drawn");
             let more = ctx
                 .read_response(egui::Id::new("rail-more"))
                 .expect("the More button is drawn")
                 .rect;
-            for rect in top.iter().chain([&more, &settings, &me]) {
+            let add = stop_rect(&ctx, Stop::Profile).expect("the add tile is drawn");
+            let accounts_right = rail.left() + crate::ui::rail::ACCOUNTS_WIDTH;
+            for rect in top.iter().chain([&settings, &more]) {
                 assert!(rail.contains_rect(*rect), "{macos}: {rect:?} in {rail:?}");
                 assert!(
-                    rect.center().x < rail.left() + crate::ui::rail::WIDTH / 2.0,
-                    "{macos}: {rect:?} in the destinations' column"
+                    rect.center().x > accounts_right,
+                    "{macos}: {rect:?} in the destinations' column, past the accounts"
                 );
             }
+            // The accounts hold the outer column, the add tile under them.
+            assert!(
+                add.center().x < accounts_right,
+                "{macos}: {add:?} in the accounts' column"
+            );
+            assert_eq!(add.size(), egui::vec2(36.0, 36.0));
             assert!(
                 top[0].bottom() <= top[1].top(),
                 "{macos}: Chats above Calls"
@@ -25850,12 +25858,10 @@ mod rail_tests {
                 "{macos}: More a gap above Settings: {more:?} {settings:?}"
             );
             assert!(
-                (me.top() - settings.bottom() - 8.0).abs() < 0.5
-                    && (rail.bottom() - me.bottom() - 8.0).abs() < 0.5,
-                "{macos}: Settings, our avatar and the edge 8 points apart: {settings:?} {me:?}"
+                (rail.bottom() - settings.bottom() - 8.0).abs() < 0.5,
+                "{macos}: Settings ends a gap above the edge: {settings:?}"
             );
             assert_eq!(settings.size(), egui::vec2(36.0, 36.0));
-            assert_eq!(me.size(), egui::vec2(36.0, 36.0));
             assert_eq!(top[0].size(), egui::vec2(36.0, 36.0));
             assert_eq!(more.size(), egui::vec2(36.0, 36.0));
             assert!(Destination::Chats.lit(&app));
@@ -25901,9 +25907,15 @@ mod rail_tests {
                 rail.contains_rect(avatar),
                 "{macos}: {avatar:?} in {rail:?}"
             );
+            // The hidden list's avatars fill the accounts' column, under the
+            // add tile and its divider.
             assert!(
-                avatar.top() >= calls.bottom() && avatar.bottom() <= settings.top(),
-                "{macos}: between the top group and Settings: {avatar:?}"
+                avatar.center().x < accounts_right,
+                "{macos}: {avatar:?} in the accounts' column"
+            );
+            assert!(
+                avatar.top() >= calls.bottom() - 1.0,
+                "{macos}: under the destinations' top group: {avatar:?}"
             );
             if crate::theme::macos_chrome(&ctx) {
                 // Over the rail alone the lights get a strip of their own,
@@ -26047,8 +26059,8 @@ mod rail_tests {
         }
     }
 
-    /// Wheel scrolling reaches the account button when the window cannot
-    /// hold the rail; growing the window restores the usual top and bottom
+    /// Wheel scrolling reaches the foot of the rail when the window cannot
+    /// hold it; growing the window restores the usual top and bottom
     /// positions.
     #[test]
     fn a_short_rail_scrolls_and_resets_when_the_window_grows() {
@@ -26056,13 +26068,16 @@ mod rail_tests {
             for page in ["chat", "rail"] {
                 let (mut app, ctx) = open(page, macos);
                 let chats = destination_rect(&ctx, Destination::Chats);
-                let profile = stop_rect(&ctx, Stop::Profile).unwrap();
+                let settings = destination_rect(&ctx, Destination::Settings);
                 // Below the left rail's least height, so it scrolls.
                 let size = egui::vec2(1180.0, 140.0);
                 for _ in 0..3 {
                     frame_at(&mut app, &ctx, size, Vec::new());
                 }
-                assert!(stop_rect(&ctx, Stop::Profile).unwrap().bottom() > size.y);
+                assert!(
+                    destination_rect(&ctx, Destination::Settings).bottom() > size.y,
+                    "{page}, macOS={macos}: Settings is below the short window"
+                );
                 // The wheel goes over the left rail, which holds it.
                 let pointer = rail_rect(&ctx).unwrap().center();
                 frame_at(
@@ -26082,18 +26097,22 @@ mod rail_tests {
                 for _ in 0..30 {
                     frame_at(&mut app, &ctx, size, Vec::new());
                 }
-                let id = focus::control(&ctx, Stop::Profile).unwrap();
+                let id = focus::control(&ctx, Stop::Settings).unwrap();
                 let response = ctx.read_response(id).unwrap();
                 assert_eq!(
                     response.interact_rect, response.rect,
-                    "{page}, macOS={macos}: the account button is fully visible after scrolling"
+                    "{page}, macOS={macos}: the settings button is fully visible after scrolling"
                 );
                 assert!(rail_rect(&ctx).unwrap().contains_rect(response.rect));
                 for _ in 0..3 {
                     frame(&mut app, &ctx, 1180.0, Vec::new());
                 }
                 assert_eq!(destination_rect(&ctx, Destination::Chats), chats);
-                assert_eq!(stop_rect(&ctx, Stop::Profile), Some(profile));
+                assert_eq!(
+                    destination_rect(&ctx, Destination::Settings),
+                    settings,
+                    "{page}, macOS={macos}: Settings back at its foot"
+                );
             }
         }
     }
