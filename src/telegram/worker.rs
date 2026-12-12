@@ -828,6 +828,21 @@ impl Worker {
                     self.send(&chat, quoting.clone(), content).await;
                 }
             }
+            // A picture pasted from the clipboard, or taken with the camera, has no file: it is
+            // written out as a PNG and goes as a photo, like a picture chosen from the menu.
+            Command::SendImage {
+                chat,
+                width,
+                height,
+                rgba,
+                caption,
+                quoting,
+                ..
+            } => {
+                let caption = caption.filter(|caption| !caption.trim().is_empty());
+                self.send_image(&chat, width, height, rgba, caption, quoting)
+                    .await;
+            }
             Command::SendVoice {
                 chat,
                 samples,
@@ -919,6 +934,32 @@ impl Worker {
         {
             self.emit(Event::Error(error.message));
         }
+    }
+
+    async fn send_image(
+        &mut self,
+        chat: &str,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        caption: Option<String>,
+        quoting: Option<ReplyTarget>,
+    ) {
+        let folder = self.dirs.cache.join("telegram").join("pasted");
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_millis());
+        let path = folder.join(format!("{stamp}.png"));
+        let target = path.clone();
+        let written = tokio::task::spawn_blocking(move || write_png(&target, width, height, rgba))
+            .await
+            .unwrap_or_else(|_| Err("The picture could not be prepared.".to_owned()));
+        if let Err(error) = written {
+            self.emit(Event::Error(error));
+            return;
+        }
+        let content = file_content(&path, false, caption);
+        self.send(chat, quoting, content).await;
     }
 
     async fn send_voice(
@@ -1642,6 +1683,18 @@ fn minithumbnail(content: &enums::MessageContent) -> Option<Vec<u8>> {
 }
 
 /// A file to send: a photo, or the file as it is.
+/// Writes straight-alpha RGBA pixels as a PNG, making the folder first.
+fn write_png(path: &Path, width: u32, height: u32, rgba: Vec<u8>) -> Result<(), String> {
+    let picture = image::RgbaImage::from_raw(width, height, rgba)
+        .ok_or_else(|| "The picture could not be read.".to_owned())?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    }
+    picture
+        .save_with_format(path, image::ImageFormat::Png)
+        .map_err(|error| error.to_string())
+}
+
 fn file_content(
     path: &Path,
     documents: bool,
@@ -1677,5 +1730,35 @@ fn file_content(
             disable_content_type_detection: false,
             caption,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pasted_picture_is_written_as_a_png_that_goes_as_a_photo() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("pasted").join("1.png");
+        write_png(&path, 2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
+        let read = image::open(&path).unwrap().to_rgba8();
+        assert_eq!((read.width(), read.height()), (2, 1));
+        assert_eq!(read.get_pixel(1, 0).0, [0, 0, 255, 128]);
+        assert!(matches!(
+            file_content(&path, false, Some("hello".into())),
+            enums::InputMessageContent::InputMessagePhoto(types::InputMessagePhoto {
+                caption: Some(_),
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn pixels_that_do_not_fill_the_picture_are_refused_and_nothing_is_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("short.png");
+        assert!(write_png(&path, 4, 4, vec![0; 3]).is_err());
+        assert!(!path.exists());
     }
 }

@@ -583,6 +583,8 @@ pub struct App {
     pub chat_lock_confirm: String,
     pub chat_lock_error: bool,
     pub new_chat_search: String,
+    /// The camera behind the Camera dialog, running only while it is open.
+    pub camera_preview: Option<crate::photo_capture::Preview>,
     /// Last answer from the slow code verifier, keyed by what was checked.
     chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
     /// Receipts of the message whose "Message info" is open.
@@ -870,6 +872,10 @@ pub struct App {
     pub focus_settings_search: bool,
     pub quit_requested: bool,
     pub window_focused: bool,
+    /// The privacy mask covers every chat, like the lock screen but without a
+    /// password. Nobody is reading behind it, so nothing is marked read and
+    /// notifications say only "New message". Never saved: a start is unmasked.
+    pub privacy_mask: bool,
     /// A notification went out this frame: highlight the taskbar entry of a
     /// window that is open but not focused.
     wants_attention: bool,
@@ -1650,6 +1656,7 @@ impl App {
             chat_lock_confirm: String::new(),
             chat_lock_error: false,
             new_chat_search: String::new(),
+            camera_preview: None,
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
@@ -1780,6 +1787,7 @@ impl App {
             focus_settings_search: false,
             quit_requested: false,
             window_focused: false,
+            privacy_mask: false,
             wants_attention: false,
             call: None,
             call_account: None,
@@ -2644,7 +2652,7 @@ impl App {
         let Some(chat) = self.chat(chat_id) else {
             return;
         };
-        if self.app_lock.is_locked() || !self.settings.notification_content {
+        if self.app_lock.is_locked() || self.privacy_mask || !self.settings.notification_content {
             self.notify_without_content(chat_id, chat.is_group(), &message.id, limited);
             return;
         }
@@ -2689,8 +2697,9 @@ impl App {
         self.wants_attention = true;
     }
 
-    /// Announces a message while the app lock is on, or with notification
-    /// content turned off: "New message" from Ruangin, without the chat, the
+    /// Announces a message while the app lock or the privacy mask is on, or
+    /// with notification content turned off: "New message" from Ruangin,
+    /// without the chat, the
     /// sender, the text or a picture, so the desktop shows nothing the lock
     /// screen hides. A chat's own sound and the mention sound would tell who
     /// wrote, so only the message sound plays, still silent for groups when
@@ -2944,6 +2953,7 @@ impl App {
             Some(
                 Dialog::CreatePoll(chat)
                     | Dialog::SendLocation(chat)
+                    | Dialog::SendContact(chat)
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
             ) if chat == id
@@ -5889,7 +5899,7 @@ impl App {
                 );
                 self.restore_text(&chat, caption.unwrap_or_default());
             }
-            Unsent::Sticker | Unsent::Gif => {}
+            Unsent::Sticker | Unsent::Gif | Unsent::Contact => {}
         }
         let message = match reason {
             Refusal::Blocked => {
@@ -7505,9 +7515,9 @@ impl App {
             return;
         };
         let reply_send = match &action {
-            Action::SendText { chat, quoting, .. } | Action::SendLocation { chat, quoting, .. } => {
-                Some((chat.as_str(), quoting.as_ref()))
-            }
+            Action::SendText { chat, quoting, .. }
+            | Action::SendLocation { chat, quoting, .. }
+            | Action::SendContact { chat, quoting, .. } => Some((chat.as_str(), quoting.as_ref())),
             Action::SendPending { chat, .. } => Some((chat.as_str(), self.reply_to.as_ref())),
             Action::SendGif(_) | Action::SendSticker(_) | Action::MakeSticker { send: true } => {
                 self.open_chat
@@ -7533,6 +7543,7 @@ impl App {
                     latitude: *latitude,
                     longitude: *longitude,
                 },
+                Action::SendContact { .. } => Unsent::Contact,
                 _ => Unsent::Text(String::new()),
             };
             self.send_refused(chat, Some(target), unsent, Refusal::QuoteUnavailable);
@@ -7541,6 +7552,7 @@ impl App {
         let destination = match &action {
             Action::SendText { chat, .. }
             | Action::SendLocation { chat, .. }
+            | Action::SendContact { chat, .. }
             | Action::ReplyInteractive { chat, .. }
             | Action::CreatePoll { chat, .. }
             | Action::VotePoll { chat, .. }
@@ -7838,6 +7850,27 @@ impl App {
                 self.send_location(chat, latitude, longitude, quoting);
                 self.reply_to = None;
                 self.location_draft.clear();
+                self.dialog = None;
+            }
+            Action::SendContact {
+                chat,
+                contact,
+                quoting,
+            } => {
+                // A number is read from the id, so a person known only by a
+                // privacy id, who has none to share, is never offered.
+                if let Some(phone) = crate::model::phone_of(&contact).map(str::to_owned) {
+                    let display_name = self.display_name(&contact);
+                    self.backend.send(Command::SendContact {
+                        chat,
+                        display_name,
+                        phone,
+                        quoting,
+                    });
+                    self.follow_outgoing();
+                    self.reply_to = None;
+                }
+                self.new_chat_search.clear();
                 self.dialog = None;
             }
             Action::RefreshPoll { chat, message } => {
@@ -8622,9 +8655,7 @@ impl App {
                             },
                         )
                         .to_string();
-                        if let Some(paths) =
-                            rfd::FileDialog::new().set_title(title).pick_files()
-                        {
+                        if let Some(paths) = rfd::FileDialog::new().set_title(title).pick_files() {
                             if documents {
                                 self.stage_documents(paths);
                             } else {
@@ -8637,6 +8668,46 @@ impl App {
                     } else {
                         self.backend.send(Command::PickFiles { chat, documents });
                     }
+                }
+            }
+            Action::AttachMedia(kind) => {
+                if let Some(chat) = self.open_chat.clone() {
+                    if self.is_telegram() {
+                        // The same desktop dialog as "Send files" for a
+                        // Telegram account, opened on the kind asked for.
+                        let title = crate::i18n::gettext(self.locale, kind.title()).to_string();
+                        if let Some(paths) = rfd::FileDialog::new()
+                            .set_title(title.clone())
+                            .add_filter(title, kind.extensions())
+                            .pick_files()
+                        {
+                            self.stage_files(paths);
+                            ctx.memory_mut(|memory| {
+                                memory.request_focus(egui::Id::new("composer-text"))
+                            });
+                        }
+                    } else {
+                        self.backend.send(Command::PickMedia { chat, kind });
+                    }
+                }
+            }
+            Action::TakePhoto => {
+                let frame = self
+                    .camera_preview
+                    .as_ref()
+                    .and_then(crate::photo_capture::Preview::latest);
+                if let Some(frame) = frame
+                    && self.open_chat.is_some()
+                {
+                    self.stage(Pending::Picture {
+                        width: frame.width,
+                        height: frame.height,
+                        rgba: frame.rgba,
+                        texture: None,
+                    });
+                    self.focus_composer = true;
+                    self.camera_preview = None;
+                    self.dialog = None;
                 }
             }
             Action::SetComposerTools(open) => {
@@ -9305,6 +9376,12 @@ impl App {
                 if matches!(&dialog, Dialog::SendLocation(_)) {
                     self.location_draft.clear();
                 }
+                if matches!(&dialog, Dialog::SendContact(_)) {
+                    self.new_chat_search.clear();
+                }
+                // The camera runs only while its dialog is up.
+                self.camera_preview = matches!(&dialog, Dialog::Camera(_))
+                    .then(|| crate::photo_capture::Preview::start(ctx.clone()));
                 if let Dialog::Forward { chat, messages } = &dialog {
                     self.forward_search.clear();
                     self.forward_recipients.clear();
@@ -9352,6 +9429,7 @@ impl App {
                     None
                 };
                 self.invite = None;
+                self.camera_preview = None;
                 self.forward_search.clear();
                 self.forward_recipients.clear();
                 self.forward_reviewing = false;
@@ -10149,6 +10227,7 @@ impl App {
                 self.backend.send(Command::Unlink);
             }
             Action::LockApp => self.lock_app(),
+            Action::TogglePrivacyMask => self.privacy_mask = !self.privacy_mask,
             Action::UnlockApp => {
                 if let Some(stored) = self.settings.app_lock_hash.clone() {
                     let waker = self.waker.clone();
@@ -11607,9 +11686,11 @@ impl App {
         }
         let _cursor_style = crate::motion::idle_text_cursor(ui, user_input);
         let locked = self.app_lock.is_locked();
-        // Behind the lock screen nobody is reading; unlocking counts as
-        // coming back to the window.
-        let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true)) && !locked;
+        // Behind the lock screen or the privacy mask nobody is reading;
+        // unlocking, or lifting the mask, counts as coming back to the window.
+        let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true))
+            && !locked
+            && !self.privacy_mask;
         let regained_focus = focused && !self.window_focused;
         // Mark messages received while hidden as read on window return.
         if regained_focus
@@ -20828,6 +20909,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_story_is_listed_under_the_saved_contact_name_not_the_profile_name() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let saved = "15550001111@s.whatsapp.net";
+        let unsaved = "15550002222@s.whatsapp.net";
+        app.contacts.insert(
+            saved.into(),
+            Contact {
+                id: saved.into(),
+                full_name: Some("Ada Lovelace".into()),
+                first_name: None,
+                push_name: Some("ada_l".into()),
+            },
+        );
+        for (sender, id) in [(saved, "1"), (unsaved, "2")] {
+            let mut story = message(crate::model::STATUS_CHAT, id, 100);
+            story.sender = sender.into();
+            story.sender_name = Some("ada_l".into());
+            app.statuses.push(story);
+        }
+        let names: Vec<String> = crate::ui::status::runs(&app)
+            .into_iter()
+            .map(|run| run.name)
+            .collect();
+        assert!(names.contains(&"Ada Lovelace".to_owned()), "{names:?}");
+        assert!(
+            names.contains(&"~ada_l".to_owned()),
+            "a profile name only stands in for a contact with none: {names:?}"
+        );
+        assert!(!names.contains(&"ada_l".to_owned()));
+    }
+
     fn message(chat: &str, id: &str, timestamp: i64) -> Message {
         Message {
             id: id.into(),
@@ -21556,6 +21670,106 @@ mod tests {
         app.handle_events();
         assert_eq!(app.dialog, Some(Dialog::SendLocation(chat.into())));
         assert_eq!(app.location_draft, "-23.55050, -46.63330");
+    }
+
+    #[test]
+    fn sharing_a_contact_sends_their_number_and_closes_the_dialog() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "fixture@s.whatsapp.net";
+        app.open_chat = Some(chat.into());
+        app.dialog = Some(Dialog::SendContact(chat.into()));
+        app.new_chat_search = "ada".into();
+        app.apply(
+            Action::SendContact {
+                chat: chat.into(),
+                contact: "15550002222@s.whatsapp.net".into(),
+                quoting: None,
+            },
+            &egui::Context::default(),
+        );
+        let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+        assert!(sent.iter().any(|command| matches!(command,
+            Command::SendContact { chat: to, phone, .. }
+                if to == chat && phone == "15550002222")));
+        assert_eq!(app.dialog, None, "the dialog closes over the person");
+        assert!(app.new_chat_search.is_empty(), "and forgets the search");
+
+        // A person known only by a privacy id has no number: nothing is sent.
+        app.dialog = Some(Dialog::SendContact(chat.into()));
+        app.apply(
+            Action::SendContact {
+                chat: chat.into(),
+                contact: "200000000000001@lid".into(),
+                quoting: None,
+            },
+            &egui::Context::default(),
+        );
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .all(|command| !matches!(command, Command::SendContact { .. }))
+        );
+
+        // A refusal leaves nothing to restore and says why.
+        events
+            .send(refused(chat, None, Unsent::Contact, Refusal::Offline))
+            .unwrap();
+        app.handle_events();
+        assert_eq!(app.dialog, None);
+    }
+
+    #[test]
+    fn a_photo_from_the_camera_waits_in_the_composer_and_lets_the_camera_go() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "fixture@s.whatsapp.net";
+        app.open_chat = Some(chat.into());
+        let ctx = egui::Context::default();
+        app.apply(Action::ShowDialog(Dialog::Camera(chat.into())), &ctx);
+        assert!(app.camera_preview.is_some(), "the dialog starts the camera");
+
+        // Nothing has been seen yet, so there is no photo to take.
+        app.apply(Action::TakePhoto, &ctx);
+        assert!(app.pending.is_empty());
+        assert_eq!(app.dialog, Some(Dialog::Camera(chat.into())));
+
+        app.camera_preview
+            .as_ref()
+            .unwrap()
+            .offer(crate::photo_capture::Frame {
+                width: 4,
+                height: 2,
+                rgba: std::sync::Arc::new(vec![200; 4 * 2 * 4]),
+            });
+        app.apply(Action::TakePhoto, &ctx);
+        assert_eq!(app.pending.len(), 1, "the photo waits for its caption");
+        assert!(matches!(
+            app.pending[0].item,
+            Pending::Picture {
+                width: 4,
+                height: 2,
+                ..
+            }
+        ));
+        assert_eq!(app.dialog, None, "the dialog closes over the photo");
+        assert!(app.camera_preview.is_none(), "and the camera is let go");
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok()).all(|command| !matches!(
+                command,
+                Command::SendFiles { .. } | Command::SendImage { .. }
+            )),
+            "taking a photo sends nothing"
+        );
+
+        // Closing the dialog any other way lets the camera go too.
+        app.apply(Action::ShowDialog(Dialog::Camera(chat.into())), &ctx);
+        assert!(app.camera_preview.is_some());
+        app.apply(Action::CloseDialog, &ctx);
+        assert!(app.camera_preview.is_none());
     }
 
     /// A refusal that arrives late never replaces a dialog opened since, and
@@ -27141,6 +27355,44 @@ mod app_lock_tests {
             shown.sound, app.settings.message_sound,
             "the chat's own sound would name it"
         );
+    }
+
+    #[test]
+    fn the_privacy_mask_toggles_and_is_not_remembered() {
+        let ctx = egui::Context::default();
+        let mut app = unlocked_app();
+        assert!(!app.privacy_mask);
+        app.apply(Action::TogglePrivacyMask, &ctx);
+        assert!(app.privacy_mask);
+        app.apply(Action::TogglePrivacyMask, &ctx);
+        assert!(!app.privacy_mask);
+        // A mask is no setting: nothing about it is saved.
+        app.apply(Action::TogglePrivacyMask, &ctx);
+        let saved = serde_json::to_string(&app.settings).unwrap();
+        assert!(!saved.contains("mask"), "{saved}");
+    }
+
+    #[test]
+    fn notifications_behind_the_privacy_mask_carry_no_chat_sender_text_or_picture() {
+        let mut app = unlocked_app();
+        let message = incoming(&mut app);
+        app.chats[0].notification_sound = Some(crate::settings::NotificationSound::Alert);
+        app.privacy_mask = true;
+        app.maybe_notify(CHAT, &message);
+        let shown = app.notifications.shown.last().unwrap().clone();
+        assert_eq!(shown.title, "Ruangin");
+        assert_eq!(shown.body, "New message");
+        assert_eq!(shown.picture, None);
+        assert_eq!(
+            shown.sound, app.settings.message_sound,
+            "the chat's own sound would name it"
+        );
+
+        app.privacy_mask = false;
+        app.maybe_notify(CHAT, &message);
+        let shown = app.notifications.shown.last().unwrap();
+        assert_eq!(shown.title, "Ada Lovelace");
+        assert_eq!(shown.body, "the engine is ready");
     }
 
     #[test]

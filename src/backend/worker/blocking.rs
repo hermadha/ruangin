@@ -143,6 +143,7 @@ impl Worker {
                     longitude,
                 },
             ),
+            Command::SendContact { chat, quoting, .. } => (chat, quoting, Unsent::Contact),
             Command::SendFiles {
                 chat,
                 paths,

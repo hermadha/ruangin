@@ -15,22 +15,25 @@ use crate::theme::{self, Icon};
 use crate::ui::widgets;
 
 /// One author's run of stories, oldest first.
-struct Run {
+pub(crate) struct Run {
     sender: String,
-    name: String,
+    pub(crate) name: String,
     stories: Vec<Message>,
 }
 
 /// Groups the statuses by sender. The latest poster comes first, and each
 /// author's own stories stay in the order they were shared.
-fn runs(app: &App) -> Vec<Run> {
+pub(crate) fn runs(app: &App) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for message in app.statuses.iter().rev() {
-        let name = message
+        // The name saved in the address book comes first, as everywhere else;
+        // the profile name the story carries only stands in for a contact that
+        // has none, and then wears its tilde.
+        let hint = message
             .sender_name
-            .clone()
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| app.chat_title_of(&message.sender));
+            .as_deref()
+            .filter(|name| !name.trim().is_empty());
+        let name = app.display_name_or(&message.sender, hint);
         match runs.iter_mut().find(|run| run.sender == message.sender) {
             Some(run) => run.stories.push(message.clone()),
             None => runs.push(Run {
@@ -79,7 +82,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.add_space(4.0);
         }
-        ui.label(egui::RichText::new(gettext(app.locale, "Status").as_ref()).font(theme::semibold(20.0)).color(palette.text));
+        ui.label(
+            egui::RichText::new(gettext(app.locale, "Status").as_ref())
+                .font(theme::semibold(20.0))
+                .color(palette.text),
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(16.0);
             if theme::icon_button(
@@ -154,12 +161,20 @@ fn status_row(
     if response.hovered() {
         widgets::highlight_card(ui, palette, rect, palette.surface_hover);
     }
-    let avatar_rect = Rect::from_center_size(pos2(rect.left() + 40.0, rect.center().y), Vec2::splat(48.0));
+    let avatar_rect =
+        Rect::from_center_size(pos2(rect.left() + 40.0, rect.center().y), Vec2::splat(48.0));
     // The ring says a story is unwatched; a watched one keeps a quiet circle.
     ui.painter().circle_stroke(
         avatar_rect.center(),
         25.0,
-        Stroke::new(2.0, if unseen { palette.accent } else { palette.outline }),
+        Stroke::new(
+            2.0,
+            if unseen {
+                palette.accent
+            } else {
+                palette.outline
+            },
+        ),
     );
     let mut avatar_ui = ui.new_child(
         egui::UiBuilder::new()
@@ -217,11 +232,7 @@ fn empty(app: &mut App, ui: &mut egui::Ui) {
     body.add(
         egui::Label::new(
             egui::RichText::new(
-                gettext(
-                    app.locale,
-                    "Stories people share appear here for 24 hours.",
-                )
-                .as_ref(),
+                gettext(app.locale, "Stories people share appear here for 24 hours.").as_ref(),
             )
             .font(theme::regular(13.0))
             .color(palette.secondary),
@@ -280,25 +291,26 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, runs: &[Run]) {
                 ui.painter().rect_filled(
                     bar,
                     CornerRadius::same(2),
-                    if done {
-                        palette.text
-                    } else {
-                        palette.outline
-                    },
+                    if done { palette.text } else { palette.outline },
                 );
             }
             // The author and when it went up.
             let picture = app.avatar(&run.sender);
-            let avatar = Rect::from_min_size(
-                pos2(clip.left(), clip.top() + 16.0),
-                Vec2::splat(34.0),
-            );
+            let avatar =
+                Rect::from_min_size(pos2(clip.left(), clip.top() + 16.0), Vec2::splat(34.0));
             let mut head = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(avatar)
                     .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
             );
-            widgets::avatar(&mut head, &palette, &run.name, &run.sender, 34.0, picture.as_deref());
+            widgets::avatar(
+                &mut head,
+                &palette,
+                &run.name,
+                &run.sender,
+                34.0,
+                picture.as_deref(),
+            );
             ui.painter().text(
                 pos2(avatar.right() + 10.0, avatar.center().y - 7.0),
                 egui::Align2::LEFT_CENTER,
@@ -369,7 +381,13 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, runs: &[Run]) {
 }
 
 /// Draws one story: a picture (with its caption), a video's preview, or text.
-fn draw_story(app: &mut App, ui: &mut egui::Ui, message: &Message, palette: &crate::theme::Palette, area: Vec2) {
+fn draw_story(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    message: &Message,
+    palette: &crate::theme::Palette,
+    area: Vec2,
+) {
     let max = vec2(area.x.min(720.0), area.y.min(760.0));
     match &message.content {
         Content::Image { caption, media, .. } => {
@@ -399,10 +417,8 @@ fn draw_story(app: &mut App, ui: &mut egui::Ui, message: &Message, palette: &cra
             if let Some(caption) = caption {
                 ui.add_space(10.0);
                 ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(caption).size(15.0).color(palette.text),
-                    )
-                    .wrap(),
+                    egui::Label::new(egui::RichText::new(caption).size(15.0).color(palette.text))
+                        .wrap(),
                 );
             }
         }
@@ -432,26 +448,23 @@ fn draw_story(app: &mut App, ui: &mut egui::Ui, message: &Message, palette: &cra
             });
             if let Some(caption) = caption {
                 ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(caption).size(15.0).color(palette.text),
-                    )
-                    .wrap(),
+                    egui::Label::new(egui::RichText::new(caption).size(15.0).color(palette.text))
+                        .wrap(),
                 );
             }
         }
         Content::Text { text, .. } | Content::Interactive { text, .. } => {
             ui.add_space(40.0);
             ui.add(
-                egui::Label::new(
-                    egui::RichText::new(text).size(24.0).color(palette.text),
-                )
-                .wrap(),
+                egui::Label::new(egui::RichText::new(text).size(24.0).color(palette.text)).wrap(),
             );
         }
         other => {
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(other.summary()).size(15.0).color(palette.secondary),
+                    egui::RichText::new(other.summary())
+                        .size(15.0)
+                        .color(palette.secondary),
                 )
                 .wrap(),
             );
@@ -462,7 +475,9 @@ fn draw_story(app: &mut App, ui: &mut egui::Ui, message: &Message, palette: &cra
 /// A story whose picture has not been downloaded yet: asks once and spins.
 fn loading(app: &mut App, ui: &mut egui::Ui, message: &Message, palette: &crate::theme::Palette) {
     let key = egui::Id::new(("status-download", message.id.as_str()));
-    let asked = ui.ctx().data(|data| data.get_temp::<bool>(key).unwrap_or(false));
+    let asked = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(key).unwrap_or(false));
     if !asked {
         ui.ctx().data_mut(|data| data.insert_temp(key, true));
         app.backend.send(Command::Download {

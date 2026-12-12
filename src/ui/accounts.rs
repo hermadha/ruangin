@@ -112,6 +112,19 @@ struct Entry {
     current: bool,
     /// Whether this account's desktop notifications are off.
     muted: bool,
+    /// Whether this is a Telegram account, which picks its logo in the rail.
+    telegram: bool,
+}
+
+/// The logo Rambox shows for a service, which is what stands for the account
+/// in the rail: the account's own picture and name are in its tooltip and the
+/// switcher.
+fn network_logo(telegram: bool) -> egui::ImageSource<'static> {
+    if telegram {
+        egui::include_image!("../../assets/logos/telegram.png")
+    } else {
+        egui::include_image!("../../assets/logos/whatsapp.png")
+    }
 }
 
 fn entries(app: &mut App) -> Vec<Entry> {
@@ -151,6 +164,7 @@ fn entries(app: &mut App) -> Vec<Entry> {
                 unread: account.unread_chat_count(),
                 current: index == active,
                 muted: !account.settings.notifications,
+                telegram: account.is_telegram(),
             }
         })
         .collect()
@@ -227,15 +241,9 @@ pub(crate) fn account_rail(app: &mut App, ui: &mut egui::Ui) {
         }
         theme::focus_outline(ui, response.id, tile, TILE_RADIUS);
         if ui.is_rect_visible(tile) {
-            widgets::paint_avatar_rounded(
-                ui,
-                &palette,
-                tile,
-                &entry.name,
-                &entry.me,
-                entry.picture.as_deref(),
-                TILE_RADIUS,
-            );
+            egui::Image::new(network_logo(entry.telegram))
+                .fit_to_exact_size(Vec2::splat(ROW_AVATAR))
+                .paint_at(ui, tile);
         }
         if entry.unread > 0 {
             let at = response.rect.right_top() + vec2(-3.0, 3.0);
@@ -258,9 +266,7 @@ fn quick_menu(app: &mut App, ui: &mut egui::Ui, entry: &Entry) {
     let palette = app.palette;
     ui.label(egui::RichText::new(&entry.name).strong());
     let switch = gettext(app.locale, "Switch to this account");
-    if !entry.current
-        && widgets::menu_item(ui, &palette, Some(Icon::User), &switch)
-    {
+    if !entry.current && widgets::menu_item(ui, &palette, Some(Icon::User), &switch) {
         app.actions.push(Action::SwitchAccount(entry.id.clone()));
         ui.close();
     }

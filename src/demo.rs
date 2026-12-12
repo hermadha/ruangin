@@ -2256,6 +2256,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "locked-setup" => app.dialog = Some(crate::model::Dialog::UnlockLockedChats),
             // The app lock's screen, over the sample chats it hides.
             "app-lock" => app_lock_sample(app),
+            // The privacy mask's cover, over the same sample chats.
+            "privacy-mask" => app.privacy_mask = true,
             "app-lock-wrong" => {
                 app_lock_sample(app);
                 // Enough wrong tries for an eight-second wait.
@@ -2935,6 +2937,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "location" => {
                 app.dialog = app.open_chat.clone().map(Dialog::SendLocation);
                 app.location_draft = "-23.5505, -46.6333".into();
+            }
+            // The camera dialog, waiting for its first picture.
+            "camera" => app.dialog = app.open_chat.clone().map(Dialog::Camera),
+            // The contact picker, with a name typed into its search.
+            "contact" => {
+                app.dialog = app.open_chat.clone().map(Dialog::SendContact);
+                app.new_chat_search = "gr".into();
             }
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
             "about" => app.dialog = Some(Dialog::About),
@@ -9336,6 +9345,42 @@ mod tests {
         assert!(!leaks(&labels).is_empty());
     }
 
+    #[test]
+    fn the_privacy_mask_draws_no_chat_name_or_message() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("privacy-mask"));
+        let labels = accessible_labels(&mut app, &ctx);
+        assert!(
+            labels.iter().any(|label| label == "Show chats"),
+            "{labels:?}"
+        );
+        let leaks = |labels: &[String]| -> Vec<String> {
+            SAMPLES
+                .iter()
+                .flat_map(|sample| {
+                    std::iter::once(sample.name).chain(sample.lines.iter().map(|(_, line)| *line))
+                })
+                .filter(|private| labels.iter().any(|label| label.contains(private)))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(leaks(&labels), Vec::<String>::new());
+        assert!(
+            app.copy_rows
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_empty(),
+            "no message body is drawn for copying"
+        );
+        assert!(!app.window_focused, "nobody reads behind the mask");
+        // Lifting it shows them again, so the check above means something.
+        app.privacy_mask = false;
+        let labels = accessible_labels(&mut app, &ctx);
+        assert!(!leaks(&labels).is_empty());
+    }
+
     /// Lays out each synthetic demo screen and checks that its controls fit the visible surface.
     #[test]
     fn keeping_a_crop_stages_the_cropped_picture_and_remembers_its_original() {
@@ -9659,6 +9704,7 @@ mod tests {
             "locked-prompt",
             "locked-setup",
             "app-lock",
+            "privacy-mask",
             "app-lock-wrong",
             "app-lock-forgot",
             "app-lock-settings",
@@ -9740,6 +9786,8 @@ mod tests {
             "settings,omarchy-light",
             "poll",
             "poll-create",
+            "contact",
+            "camera",
             "theme=Catppuccin.json",
             "theme=Catppuccin Latte.json",
             "theme=Nord.json",
@@ -10059,6 +10107,7 @@ mod tests {
             ("archived,nosidebar", wide),
             ("locked-open", wide),
             ("app-lock", wide),
+            ("privacy-mask", wide),
             ("login", wide),
             ("offline", wide),
             ("offline,empty", wide),
@@ -22675,9 +22724,9 @@ mod tests {
                 .expect("the plus button is a tab stop");
             (id, ctx.read_response(id).unwrap().rect.center())
         };
-        // Row 0 sends files, row 1 documents, row 2 sends a location, row 3
-        // creates a poll.
-        for row in [0.0, 1.0, 2.0, 3.0] {
+        // Document, Photos & videos, Camera, Audio, Contact, Poll, New
+        // sticker, Send location.
+        for row in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] {
             let mut app = app();
             app.settings.show_shortcut_hints = false;
             let chat = app.open_chat.clone().unwrap();
@@ -22697,7 +22746,7 @@ mod tests {
             );
             let item = egui::pos2(
                 menu.center().x,
-                menu.top() + menu.height() * (1.0 + 2.0 * row) / 8.0,
+                menu.top() + menu.height() * (1.0 + 2.0 * row) / 16.0,
             );
             click(&mut app, &ctx, item);
             assert!(
@@ -22712,18 +22761,42 @@ mod tests {
                 } if *id == chat => Some(*documents),
                 _ => None,
             });
+            let media = commands.iter().find_map(|command| match command {
+                crate::backend::Command::PickMedia { chat: id, kind } if *id == chat => Some(*kind),
+                _ => None,
+            });
+            let sticker = commands
+                .iter()
+                .any(|command| matches!(command, crate::backend::Command::PickStickerPicture));
             if row == 0.0 {
-                assert_eq!(picked, Some(false), "Send files opens the file picker");
+                assert_eq!(picked, Some(true), "Document opens the file picker");
+                assert_eq!(media, None);
                 assert_eq!(app.dialog, None);
             } else if row == 1.0 {
-                assert_eq!(picked, Some(true), "documents open the file picker");
+                assert_eq!(picked, None);
+                assert_eq!(media, Some(crate::model::MediaPick::PhotosAndVideos));
                 assert_eq!(app.dialog, None);
             } else if row == 2.0 {
+                assert_eq!((picked, media, sticker), (None, None, false));
+                assert_eq!(app.dialog, Some(crate::model::Dialog::Camera(chat)));
+                assert!(app.camera_preview.is_some(), "Camera starts the preview");
+            } else if row == 3.0 {
                 assert_eq!(picked, None);
-                assert_eq!(app.dialog, Some(crate::model::Dialog::SendLocation(chat)));
-            } else {
-                assert_eq!(picked, None);
+                assert_eq!(media, Some(crate::model::MediaPick::Audio));
+                assert_eq!(app.dialog, None);
+            } else if row == 4.0 {
+                assert_eq!((picked, media, sticker), (None, None, false));
+                assert_eq!(app.dialog, Some(crate::model::Dialog::SendContact(chat)));
+            } else if row == 5.0 {
+                assert_eq!((picked, media, sticker), (None, None, false));
                 assert_eq!(app.dialog, Some(crate::model::Dialog::CreatePoll(chat)));
+            } else if row == 6.0 {
+                assert_eq!((picked, media), (None, None));
+                assert!(sticker, "New sticker asks for the picture");
+                assert_eq!(app.dialog, None);
+            } else {
+                assert_eq!((picked, media, sticker), (None, None, false));
+                assert_eq!(app.dialog, Some(crate::model::Dialog::SendLocation(chat)));
             }
         }
     }
@@ -23042,6 +23115,8 @@ mod tests {
             "new-group",
             "new-group-name",
             "location",
+            "contact",
+            "camera",
         ] {
             let mut app = app();
             apply_flags(&mut app, Some(page));

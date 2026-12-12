@@ -90,6 +90,8 @@ const RETRY: Duration = Duration::from_millis(500);
 const BACKOFF: Duration = Duration::from_millis(5);
 /// How long a microphone may deliver nothing before it is taken for gone and reopened.
 const MIC_SILENT: Duration = Duration::from_secs(1);
+/// How long a microphone may deliver nothing but zeros before the log says so.
+const SILENT_DEVICE_WARNING: Duration = Duration::from_secs(5);
 /// How often the echo canceller says in the log how much echo it takes out.
 const ECHO_REPORT: Duration = Duration::from_secs(10);
 
@@ -781,6 +783,12 @@ fn read_microphone(
     let mut reported = Instant::now();
     let mut replaced = 0_usize;
     let mut replaced_logged = Instant::now();
+    // A device that opens and delivers only digital zeros looks like a healthy call and carries
+    // silence: Windows does this when it denies microphone access to desktop apps, and a remote
+    // desktop session does it when the client does not redirect the microphone.
+    let opened_at = Instant::now();
+    let mut heard_anything = false;
+    let mut silence_logged = false;
     while !stop.load(Ordering::Relaxed) {
         if reported.elapsed() >= ECHO_REPORT {
             reported = Instant::now();
@@ -801,6 +809,18 @@ fn read_microphone(
                 Some(sample) => *slot = sample,
                 // The device went away mid-read.
                 None => return,
+            }
+        }
+        if !heard_anything {
+            heard_anything = block.iter().any(|sample| sample.abs() > f32::EPSILON);
+            if !heard_anything && !silence_logged && opened_at.elapsed() >= SILENT_DEVICE_WARNING {
+                silence_logged = true;
+                log::warn!(
+                    "[CALL] the microphone has delivered only silence for {} s: check the \
+                     system's microphone privacy settings and, in a remote desktop session, that \
+                     the client redirects the microphone",
+                    SILENT_DEVICE_WARNING.as_secs()
+                );
             }
         }
         frames.clear();

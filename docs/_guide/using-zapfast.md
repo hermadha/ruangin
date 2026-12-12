@@ -294,9 +294,21 @@ If you add more attachments, or a refused send returns to a draft with other
 attachments, remove the extras or turn off **View once** before sending.
 ZapFast keeps this choice until you switch it off, send, or clear the draft.
 
+The plus menu follows WhatsApp's own order: **Document**, **Photos & videos**,
+**Camera**, **Audio**, **Contact**, **Poll**, **New sticker** (it asks for a
+picture, then offers to send the sticker to the chat) and **Send location**.
+**Photos & videos** and **Audio** open the file picker on those kinds of file,
+and each file goes as what it is. **Camera** shows what the first camera sees;
+**Take photo** keeps that moment in the composer like a pasted picture, so you
+can add a caption and send it or discard it. The camera is on only while that
+window is open, nothing is recorded, and the picture goes nowhere until you
+send it. It is not offered in Telegram chats. **Contact** lists the people you can message by name or
+number; picking one sends their name and phone number as a contact card.
+People known only by a privacy id have no number to share and are not listed.
+
 Pictures sent this way become photos, which WhatsApp shows inline but
 compresses: transparency and the file's metadata are lost. To send a picture as
-it is, choose **Send as document** in the plus menu beside the message field
+it is, choose **Document** in the plus menu beside the message field
 instead. The files you select there go as documents with their own name and
 bytes, pictures included, and show as files in the review area until you send
 them.
@@ -519,7 +531,7 @@ back. Clips over 64 MiB are not downloaded.
 
 ## Polls
 
-Choose **Create poll** from the plus menu beside the message field to ask a
+Choose **Poll** from the plus menu beside the message field to ask a
 question with 2 to 12 answers; turn off **Allow multiple answers** for a
 single choice. Click an answer to vote, and click it again to take the vote
 back. Creating polls in chats with disappearing messages is not supported

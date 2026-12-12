@@ -14,8 +14,8 @@ use crate::app::{App, Conversation, JumpHighlight, KeyScroll, LinkPreviewState, 
 use crate::geo::Spot;
 use crate::markup;
 use crate::model::{
-    Action, Chat, ChatActivity, ChatId, Content, Delivery, Dialog, LinkPreview, Media, MediaState,
-    Message, PickerTab, Scroll,
+    Action, Chat, ChatActivity, ChatId, Content, Delivery, Dialog, LinkPreview, Media, MediaPick,
+    MediaState, Message, PickerTab, Scroll,
 };
 use crate::theme::{self, Icon, Palette};
 use crate::wallpaper;
@@ -2286,26 +2286,50 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
             .width(190.0)
             .frame(widgets::menu_frame(&app.palette))
             .show(|ui| {
-                let send_files = crate::i18n::gettext(app.locale, "Send files");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::Paperclip), &send_files) {
-                    app.actions.push(Action::Attach { documents: false });
-                }
-                // Pictures picked here keep their own bytes instead of
-                // becoming compressed photos.
-                let document = crate::i18n::gettext(app.locale, "Send as document");
+                // WhatsApp's own order. Pictures picked as a document keep
+                // their own bytes instead of becoming compressed photos.
+                let document = crate::i18n::gettext(app.locale, "Document");
                 if widgets::menu_item(ui, &app.palette, Some(Icon::FileText), &document) {
                     app.actions.push(Action::Attach { documents: true });
                 }
+                let photos = crate::i18n::gettext(app.locale, "Photos & videos");
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Image), &photos) {
+                    app.actions
+                        .push(Action::AttachMedia(MediaPick::PhotosAndVideos));
+                }
                 if !telegram {
+                    let camera = crate::i18n::gettext(app.locale, "Camera");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::Camera), &camera) {
+                        app.actions
+                            .push(Action::ShowDialog(Dialog::Camera(chat.id.clone())));
+                    }
+                }
+                let audio = crate::i18n::gettext(app.locale, "Audio");
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Music), &audio) {
+                    app.actions.push(Action::AttachMedia(MediaPick::Audio));
+                }
+                if !telegram {
+                    let contact = crate::i18n::gettext(app.locale, "Contact");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::Contact), &contact) {
+                        app.actions
+                            .push(Action::ShowDialog(Dialog::SendContact(chat.id.clone())));
+                    }
+                    let create_poll = crate::i18n::gettext(app.locale, "Poll");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
+                        app.actions
+                            .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
+                    }
+                    // Chooses the picture; the maker's dialog then offers to
+                    // send the sticker to this chat.
+                    let new_sticker = crate::i18n::gettext(app.locale, "New sticker");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::Sticker), &new_sticker) {
+                        app.actions.push(Action::PickStickerPicture);
+                    }
+                    // Not in WhatsApp's own menu, kept for those who use it.
                     let send_location = crate::i18n::gettext(app.locale, "Send location");
                     if widgets::menu_item(ui, &app.palette, Some(Icon::MapPin), &send_location) {
                         app.actions
                             .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
-                    }
-                    let create_poll = crate::i18n::gettext(app.locale, "Create poll");
-                    if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
-                        app.actions
-                            .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
                     }
                 }
             });

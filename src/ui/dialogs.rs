@@ -65,7 +65,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .min((width - 48.0).max(1.0))
                 }
                 Dialog::CreatePoll(_) => 420.0,
-                Dialog::SendLocation(_) => 420.0,
+                Dialog::SendLocation(_) | Dialog::SendContact(_) => 420.0,
+                Dialog::Camera(_) => 480.0,
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
                 | Dialog::MessageInfo { .. } => {
@@ -79,6 +80,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             match dialog {
                 Dialog::CreatePoll(chat) => super::polls::create(app, ui, &chat),
                 Dialog::SendLocation(chat) => super::locations::send(app, ui, &chat),
+                Dialog::SendContact(chat) => send_contact(app, ui, &chat),
+                Dialog::Camera(_) => camera(app, ui),
                 Dialog::PollResults { chat, message } => {
                     super::polls::results(app, ui, &chat, &message)
                 }
@@ -568,6 +571,153 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
                 let selected = index == 0 && !needle.is_empty();
                 ui.push_id(&contact.id, |ui| {
                     super::chats::contact_row(app, ui, &contact, selected)
+                });
+            }
+        });
+}
+
+/// The plus menu's Camera: what the camera sees, and a button that keeps the
+/// moment as a photo in the composer. Nothing is sent from here: the photo
+/// waits with its caption like any picture, until the reader sends it.
+fn camera(app: &mut App, ui: &mut egui::Ui) {
+    use crate::photo_capture::Failure;
+
+    let palette = app.palette;
+    title(ui, app, &crate::i18n::gettext(app.locale, "Camera"));
+    let width = ui.available_width();
+    let locale = app.locale;
+    let (failure, shown) = match app.camera_preview.as_mut() {
+        Some(preview) => {
+            let failure = preview.failure();
+            // A camera that failed has no live picture, so none is drawn.
+            let shown = failure.is_none() && preview.paint(ui, width, 360.0);
+            (failure, shown)
+        }
+        None => (None, false),
+    };
+    match failure {
+        Some(Failure::NoCamera) => {
+            theme::text(
+                ui,
+                crate::i18n::gettext(locale, "No camera is connected."),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+        }
+        Some(Failure::Unavailable) => {
+            theme::text(
+                ui,
+                crate::i18n::gettext(
+                    locale,
+                    "The camera could not be used. Another program may have it.",
+                ),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+        }
+        None if !shown => {
+            theme::text(
+                ui,
+                crate::i18n::gettext(locale, "Opening the camera…"),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+        }
+        None => {}
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let cancel = crate::i18n::gettext(locale, "Cancel");
+        if theme::soft_button(ui, &palette, None, cancel.as_ref(), false).clicked() {
+            app.actions.push(Action::CloseDialog);
+        }
+        ui.add_enabled_ui(shown, |ui| {
+            let take = crate::i18n::gettext(locale, "Take photo");
+            if theme::pill_button(ui, &palette, take.as_ref(), true).clicked() {
+                app.actions.push(Action::TakePhoto);
+            }
+        });
+    });
+}
+
+/// The plus menu's Contact: the people New chat lists, and a click on one
+/// shares them with `chat` as a contact card.
+fn send_contact(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+    let palette = app.palette;
+    title(ui, app, &crate::i18n::gettext(app.locale, "Send contact"));
+    let width = ui.available_width();
+    let search_hint = crate::i18n::gettext(app.locale, "Search contacts");
+    let field = egui::Id::new("send-contact-search");
+    // Enter shares the first match, as it opens one in New chat.
+    let pick_first = !app.new_chat_search.trim().is_empty()
+        && ui.memory(|memory| memory.has_focus(field))
+        && ui.input_mut(|input| super::keys::take_plain(input, egui::Key::Enter));
+    let search = super::widgets::search_field(
+        ui,
+        &palette,
+        field,
+        &mut app.new_chat_search,
+        &search_hint,
+        width,
+    );
+    if ui.memory(|memory| memory.focused().is_none()) {
+        search.request_focus();
+    }
+    let needle = crate::util::search_key(app.new_chat_search.trim());
+    let contacts = contact_choices(app, &needle);
+    // Someone in this very chat has nothing to be introduced to.
+    let contacts: Vec<_> = contacts
+        .into_iter()
+        .filter(|contact| contact.id != chat)
+        .collect();
+    let connected = app.link.is_connected();
+    if let Some(contact) = contacts
+        .first()
+        .filter(|_| pick_first && !needle.is_empty() && connected)
+    {
+        app.actions.push(Action::SendContact {
+            chat: chat.to_owned(),
+            contact: contact.id.clone(),
+            quoting: app.reply_to.clone(),
+        });
+    }
+    let rows = contacts.len().max(1);
+    let spacing = ui.spacing().item_spacing.y;
+    let content_height = rows as f32 * theme::ROW_HEIGHT + (rows - 1) as f32 * spacing;
+    let room = (ui.ctx().content_rect().height() - 280.0).clamp(100.0, 420.0);
+    egui::ScrollArea::vertical()
+        .id_salt("send-contact-list")
+        .max_height(content_height.min(room))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if contacts.is_empty() {
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(app.locale, "No matching contacts"),
+                    theme::regular(13.0),
+                    palette.secondary,
+                );
+            }
+            for (index, contact) in contacts.into_iter().enumerate() {
+                let selected = index == 0 && !needle.is_empty();
+                let name = app.display_name(&contact.id);
+                let detail = crate::model::phone_of(&contact.id).map(crate::util::phone);
+                ui.push_id(&contact.id, |ui| {
+                    let row = super::chats::person_row(
+                        app,
+                        ui,
+                        &contact.id,
+                        &name,
+                        detail.as_deref(),
+                        selected,
+                    );
+                    if row.clicked() && connected {
+                        app.actions.push(Action::SendContact {
+                            chat: chat.to_owned(),
+                            contact: contact.id.clone(),
+                            quoting: app.reply_to.clone(),
+                        });
+                    }
                 });
             }
         });

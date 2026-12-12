@@ -60,11 +60,21 @@ impl Worker {
                 return;
             }
         };
-        let (bots, others): (Vec<Jid>, Vec<Jid>) = chats
+        // Twenty at a time, and the rest on the next ticks: a person with more
+        // nameless chats than one query holds would otherwise never learn the
+        // name of the ones past the first twenty, a bot among them.
+        let batch: Vec<String> = chats
             .iter()
-            .filter(|chat| self.has_no_name(&chat.id))
-            .filter_map(|chat| Self::jid_of(&chat.id))
+            .filter(|chat| {
+                self.has_no_name(&chat.id) && !self.missing_names_tried.contains(&chat.id)
+            })
+            .map(|chat| chat.id.clone())
             .take(PER_QUERY)
+            .collect();
+        self.missing_names_tried.extend(batch.iter().cloned());
+        let (bots, others): (Vec<Jid>, Vec<Jid>) = batch
+            .iter()
+            .filter_map(|id| Self::jid_of(id))
             .partition(|jid| jid.is_bot());
         if bots.is_empty() && others.is_empty() {
             return;
@@ -89,6 +99,7 @@ impl Worker {
             if !bots.is_empty() {
                 names.extend(bot_names(&client, bots).await);
             }
+            log::info!("the server named {} of those chats", names.len());
             let _ = commands.send(Command::MissingNamesFound(names));
         });
     }
@@ -101,6 +112,8 @@ impl Worker {
                 self.remember_push_name(&id, &name);
             }
         }
+        // The next batch, if any chat is still waiting its turn.
+        self.missing_names_asked = false;
     }
 }
 
@@ -153,7 +166,12 @@ mod tests {
             "a number names the chat"
         );
         assert!(!worker.has_no_name("1-2@g.us"), "a group has a subject");
+        worker.missing_names_asked = true;
         worker.missing_names_found(vec![("42@bot".into(), "Narto".into())]);
+        assert!(
+            !worker.missing_names_asked,
+            "an answer lets the next batch of chats be asked about"
+        );
         assert!(!worker.has_no_name("42@bot"));
         assert_eq!(
             worker

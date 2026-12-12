@@ -233,6 +233,14 @@ pub enum Command {
     FetchLinkPreview {
         url: String,
     },
+    /// Shares a person as a contact card, built from their name and number.
+    SendContact {
+        chat: ChatId,
+        display_name: String,
+        /// The digits of their number.
+        phone: String,
+        quoting: Option<crate::model::ReplyTarget>,
+    },
     SendLocation {
         chat: ChatId,
         latitude: f64,
@@ -473,6 +481,12 @@ pub enum Command {
     PickFiles {
         chat: ChatId,
         documents: bool,
+    },
+    /// Like [`Command::PickFiles`], with the picker opened on photos and
+    /// videos or on audio. Staged as ordinary files.
+    PickMedia {
+        chat: ChatId,
+        kind: crate::model::MediaPick,
     },
     /// Sends files with the caption on the first.
     SendFiles {
@@ -1778,6 +1792,9 @@ pub enum Unsent {
     },
     Sticker,
     Gif,
+    /// A contact card: nothing to restore, the dialog is closed and the
+    /// person can be picked again.
+    Contact,
 }
 
 /// Cross-thread window wake handle: repaints whichever window exists.

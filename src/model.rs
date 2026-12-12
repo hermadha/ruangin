@@ -557,6 +557,25 @@ pub fn phone_of(id: &str) -> Option<&str> {
     (server == "s.whatsapp.net" && user.chars().all(|c| c.is_ascii_digit())).then_some(user)
 }
 
+/// The vCard that shares a person: their name and WhatsApp number, in the
+/// shape the phone's own contact cards have (`waid` ties the number to the
+/// account, so the receiver can open a chat from it). `phone` is the digits
+/// of the person's id. Characters vCard reserves are escaped, so a name with
+/// a comma, a semicolon or a line break cannot change what the card says.
+pub fn contact_vcard(name: &str, phone: &str) -> String {
+    let name: String = name
+        .chars()
+        .flat_map(|c| match c {
+            '\\' | ';' | ',' => vec!['\\', c],
+            '\n' | '\r' => vec![' '],
+            c => vec![c],
+        })
+        .collect();
+    format!(
+        "BEGIN:VCARD\nVERSION:3.0\nN:;{name};;;\nFN:{name}\nTEL;type=CELL;type=VOICE;waid={phone}:+{phone}\nEND:VCARD"
+    )
+}
+
 /// Outgoing-message delivery state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -2544,6 +2563,10 @@ pub enum Dialog {
     CreatePoll(ChatId),
     /// Picks the spot to send, from coordinates or a map link.
     SendLocation(ChatId),
+    /// Picks one of the person's contacts to share as a contact card.
+    SendContact(ChatId),
+    /// Frames a photo with the camera, which then waits in the composer.
+    Camera(ChatId),
     PollResults {
         chat: ChatId,
         message: String,
@@ -2715,6 +2738,38 @@ pub fn forward_limit(frequently_forwarded: bool) -> usize {
     }
 }
 
+/// What the plus menu's file picker lists first: WhatsApp's own "Photos &
+/// videos" and "Audio" entries, as opposed to any file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaPick {
+    PhotosAndVideos,
+    Audio,
+}
+
+impl MediaPick {
+    /// The picker's title, which is also the menu entry's name.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::PhotosAndVideos => "Photos & videos",
+            Self::Audio => "Audio",
+        }
+    }
+
+    /// Extensions the picker lists. Only a filter: files of every kind stay
+    /// reachable through "All files", and each is sent as what it is.
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::PhotosAndVideos => &[
+                "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "mp4", "mov", "m4v",
+                "mkv", "webm", "3gp", "avi",
+            ],
+            Self::Audio => &[
+                "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "amr", "flac",
+            ],
+        }
+    }
+}
+
 /// Actions queued by views and applied after drawing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -2817,6 +2872,13 @@ pub enum Action {
         latitude: f64,
         longitude: f64,
         /// Quoted message, in this chat or, for a private reply, in its group.
+        quoting: Option<ReplyTarget>,
+    },
+    /// Shares a person as a contact card: `contact` is their chat id, whose
+    /// number goes into the card with the name shown here.
+    SendContact {
+        chat: ChatId,
+        contact: ChatId,
         quoting: Option<ReplyTarget>,
     },
     ReplyInteractive {
@@ -3057,6 +3119,12 @@ pub enum Action {
     Attach {
         documents: bool,
     },
+    /// Opens the attachment picker on photos and videos, or on audio, as the
+    /// plus menu's entries of those names do. The files go as what they are.
+    AttachMedia(MediaPick),
+    /// Takes the camera dialog's current picture as a photo waiting in the
+    /// composer, and closes the dialog.
+    TakePhoto,
     /// Opens or closes the composer tools menu.
     SetComposerTools(bool),
     SendFiles(Vec<PathBuf>),
@@ -3405,6 +3473,10 @@ pub enum Action {
     Unlink,
     /// Hides everything behind the app lock, when a password is set.
     LockApp,
+    /// Hides (or shows again) every chat behind a plain cover. No password:
+    /// it is a screen cover for the moment, not the app lock, and it is not
+    /// remembered across starts.
+    TogglePrivacyMask,
     /// Tries the password typed on the lock screen.
     UnlockApp,
     /// Opens (`true`) or closes the lock screen's question about unlinking.
@@ -4248,6 +4320,22 @@ mod tests {
         );
         assert_eq!(phone_of("12345@lid"), None);
         assert_eq!(phone_of("1-2@g.us"), None);
+    }
+
+    #[test]
+    fn a_shared_contact_card_carries_the_number_and_a_safe_name() {
+        let card = contact_vcard("Ada Lovelace", "15550002222");
+        assert!(card.starts_with("BEGIN:VCARD\nVERSION:3.0\n"));
+        assert!(card.contains("\nFN:Ada Lovelace\n"));
+        assert!(card.contains("waid=15550002222:+15550002222"));
+        assert!(card.ends_with("END:VCARD"));
+        // Reserved characters and line breaks cannot add a property.
+        let card = contact_vcard("A;B,C\\D\nTEL:+1", "1");
+        assert!(card.contains("\nFN:A\\;B\\,C\\\\D TEL:+1\n"));
+        assert_eq!(
+            card.lines().filter(|line| line.starts_with("TEL")).count(),
+            1
+        );
     }
 
     #[test]

@@ -74,6 +74,11 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::LockApp,
             );
         }
+        key(
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::H,
+            Action::TogglePrivacyMask,
+        );
         key(Modifiers::COMMAND, Key::K, Action::FocusSearch);
         if let Some(next_account) = next_account {
             key(Modifiers::COMMAND | Modifiers::SHIFT, Key::A, next_account);
@@ -1096,6 +1101,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+N", "New chat or message yourself"),
     ("Ctrl+E", "Archive or unarchive the open chat"),
     ("Ctrl+Shift+A", "Switch to the next linked number"),
+    ("Ctrl+Shift+H", "Hide or show every chat (privacy mask)"),
     (
         "Ctrl+V",
         "Paste text, or stage a picture from the clipboard",

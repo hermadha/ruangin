@@ -671,6 +671,12 @@ protocol. These notes are for coding agents and new contributors.
   the unlock), `window_focused` stays false so nothing is marked read, and
   notifications say only "New message". Unlinking (`LoggedOut`) forgets the
   password, which is how a forgotten one is recovered.
+- The privacy mask (`src/ui/mask.rs`, `App::privacy_mask`, `Ctrl+Shift+H`) is
+  a screen cover, not a lock: no password, no setting, never saved, so a start
+  is unmasked. Like the lock, `ui::show` draws only its card, `window_focused`
+  stays false (nothing is marked read) and notifications say only "New
+  message" (`maybe_notify`, the call notifications). It does not stop media or
+  a call, and `allowed_while_locked` does not list it, so the lock wins.
 - Private read-state writes all use the `regular_low` app-state collection.
   `backend::read_sync` permits one at a time and backs off the whole queue after
   failure; per-chat retry queues would repeatedly rebuild the same failed

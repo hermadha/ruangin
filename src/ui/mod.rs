@@ -20,6 +20,7 @@ pub mod list_nav;
 pub mod locations;
 pub mod lock;
 pub mod login;
+pub mod mask;
 pub mod message_info;
 pub mod new_group;
 pub(crate) mod overlay;
@@ -47,6 +48,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     track_keyboard_focus(ctx);
     info::release_thumbnails(app, ctx);
     picker::release_gif_animations(app, ctx);
+    // The camera runs only while its dialog is on screen: any other way the
+    // dialog went away, or a lock covering it, lets the camera go.
+    if app.camera_preview.is_some()
+        && (app.app_lock.is_locked()
+            || !matches!(app.dialog, Some(crate::model::Dialog::Camera(_))))
+    {
+        app.camera_preview = None;
+    }
     // The message list sets it again when it is drawn with focus.
     app.messages_focused = false;
     // Locked, nothing else is drawn: no chat list, no messages, no dialogs,
@@ -54,6 +63,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if app.app_lock.is_locked() {
         titlebar_strip(app, ui);
         lock::show(app, ui);
+        focus_ring(app, ctx);
+        announce(app, ctx);
+        window_chrome(app, ui);
+        return;
+    }
+    // Masked, the same: only the cover, which lifts with one key or click.
+    if app.privacy_mask {
+        titlebar_strip(app, ui);
+        mask::show(app, ui);
         focus_ring(app, ctx);
         announce(app, ctx);
         window_chrome(app, ui);

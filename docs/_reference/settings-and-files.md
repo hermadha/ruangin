@@ -315,6 +315,19 @@ from `settings.json`, which keeps only a salted PBKDF2 verifier of the
 password. It is independent of the locked-chats code: unlocking one never
 opens the other.
 
+## Privacy mask
+
+`Ctrl+Shift+H` (Command+Shift+H on macOS) covers every chat with a plain
+screen, for a glance over the shoulder or a shared screen. It asks for no
+password and has no setting: press `Ctrl+Shift+H` again, `Enter`, `Escape`,
+or **Show chats** to lift it, and a start is always unmasked.
+
+Behind the mask nothing is marked read, and notifications say only "New
+message", as behind the app lock. Unlike the app lock it leaves sound alone:
+a voice message, a video or a call keeps going, and its controls are back
+when you lift the mask. It hides what is on the screen; it is no protection
+against someone who can use your computer.
+
 ## Updates
 
 With **Check for updates** on, Ruangin asks GitHub at start and every six

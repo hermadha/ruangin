@@ -1087,6 +1087,7 @@ pub async fn run(
         first_names_recovered,
         first_names_recovering: false,
         missing_names_asked: false,
+        missing_names_tried: Default::default(),
         stars_recovered,
         stars_recovering: false,
         downloads: HashSet::new(),
@@ -1722,6 +1723,9 @@ struct Worker {
     /// This connection asked the server for nameless chats' names
     /// (`missing_names`).
     missing_names_asked: bool,
+    /// Chats already asked about on this connection, so a name the server
+    /// does not have is not asked for again while the rest are.
+    missing_names_tried: std::collections::HashSet<String>,
     /// The phone's stars from before Ruangin followed them were replayed.
     stars_recovered: bool,
     /// That replay is running.
@@ -4221,6 +4225,7 @@ impl Worker {
                 self.recover_favorites();
                 self.recover_first_names();
                 self.missing_names_asked = false;
+                self.missing_names_tried.clear();
                 self.recover_stars();
                 self.recover_link_previews();
                 let _ = self.archive.retry_poll_votes();
@@ -7311,6 +7316,7 @@ impl Worker {
             | Command::SendSticker { chat, .. }
             | Command::SendGif { chat, .. }
             | Command::SendLocation { chat, .. }
+            | Command::SendContact { chat, .. }
             | Command::CreatePoll { chat, .. } => Some(chat),
             // A batch goes to every recipient or to none of them.
             Command::Forward { to_chats, .. } => to_chats
@@ -7429,6 +7435,12 @@ impl Worker {
                 longitude,
                 quoting,
             } => self.send_location(chat, latitude, longitude, quoting),
+            Command::SendContact {
+                chat,
+                display_name,
+                phone,
+                quoting,
+            } => self.send_contact(chat, display_name, phone, quoting),
             Command::ReplyInteractive {
                 chat,
                 message,
@@ -7683,6 +7695,21 @@ impl Worker {
                         chat,
                         paths,
                         documents,
+                    });
+                });
+            }
+            Command::PickMedia { chat, kind } => {
+                let commands = self.commands.clone();
+                tokio::task::spawn_blocking(move || {
+                    let paths = rfd::FileDialog::new()
+                        .set_title("Send to WhatsApp")
+                        .add_filter(kind.title(), kind.extensions())
+                        .pick_files()
+                        .unwrap_or_default();
+                    let _ = commands.send(Command::Picked {
+                        chat,
+                        paths,
+                        documents: false,
                     });
                 });
             }
@@ -9776,6 +9803,74 @@ impl Worker {
                 longitude,
                 name: None,
                 address: None,
+            },
+            status: Delivery::Pending,
+            delivered_at: None,
+            read_at: None,
+            quoted: shown,
+            reactions: Vec::new(),
+            history_order: None,
+            edited: false,
+            mentions: Vec::new(),
+            forwarded: false,
+            thumbnail: None,
+        };
+        self.store_message(row, Some(message.encode_to_vec()), None);
+        tokio::spawn(send_outgoing(
+            client,
+            self.commands.clone(),
+            chat,
+            jid,
+            id,
+            message,
+            expiration,
+            None,
+        ));
+    }
+
+    /// Shares a person as a contact card. The card carries the name shown here
+    /// and the number from their id, nothing else the archive knows of them.
+    fn send_contact(
+        &mut self,
+        chat: ChatId,
+        display_name: String,
+        phone: String,
+        quoting: Option<crate::model::ReplyTarget>,
+    ) {
+        // A number is digits only: anything else would not be a number, and
+        // the card's lines would be the sender's to rewrite.
+        if phone.is_empty() || !phone.chars().all(|c| c.is_ascii_digit()) {
+            self.emit(Event::Error(
+                "That person has no number to share.".to_owned(),
+            ));
+            return;
+        }
+        let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
+            Ok(Some((context, shown))) => (Some(context), Some(shown)),
+            Ok(None) => (None, None),
+            Err(reason) => {
+                self.refuse(chat, quoting, Unsent::Contact, reason);
+                return;
+            }
+        };
+        let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
+            self.refuse(chat, quoting, Unsent::Contact, Refusal::Offline);
+            return;
+        };
+        let vcard = crate::model::contact_vcard(&display_name, &phone);
+        let mut message = outgoing_contact(&display_name, &vcard, context);
+        let expiration = self.apply_ephemeral(&chat, &mut message);
+        let id = client.generate_message_id().into_string();
+        let row = Message {
+            id: id.clone(),
+            chat: chat.clone(),
+            sender: self.me(),
+            sender_name: None,
+            from_me: true,
+            timestamp: crate::util::now(),
+            content: Content::Contact {
+                display_name,
+                vcard,
             },
             status: Delivery::Pending,
             delivered_at: None,
@@ -12710,6 +12805,23 @@ fn outgoing_location(
     location.degrees_latitude = Some(latitude);
     location.degrees_longitude = Some(longitude);
     message.location_message = MessageField::some(location);
+    if let Some(context) = context {
+        let _ = message.set_context_info(context);
+    }
+    message
+}
+
+/// A contact card, with the quote it answers if any.
+fn outgoing_contact(
+    display_name: &str,
+    vcard: &str,
+    context: Option<wa::ContextInfo>,
+) -> wa::Message {
+    let mut message = wa::Message::default();
+    let mut contact = wa::message::ContactMessage::default();
+    contact.display_name = Some(display_name.to_owned());
+    contact.vcard = Some(vcard.to_owned());
+    message.contact_message = MessageField::some(contact);
     if let Some(context) = context {
         let _ = message.set_context_info(context);
     }
@@ -20549,6 +20661,7 @@ mod receipt_tests {
             first_names_recovered: true,
             first_names_recovering: false,
             missing_names_asked: false,
+            missing_names_tried: Default::default(),
             stars_recovered: true,
             stars_recovering: false,
             downloads: HashSet::new(),
