@@ -110,18 +110,27 @@ async fn prepare_sticker_pack(
     // The zip and its thumbnail share one media key, so upload both together.
     let key: [u8; 32] = rand::random();
     let (zip_upload, thumbnail_upload) = tokio::try_join!(
-        client.upload(
-            zip.zip_bytes.clone(),
-            MediaType::StickerPack,
-            UploadOptions::new().with_media_key(key),
+        upload_retry::with_retry(
+            || false,
+            || {
+                client.upload(
+                    zip.zip_bytes.clone(),
+                    MediaType::StickerPack,
+                    UploadOptions::new().with_media_key(key),
+                )
+            },
         ),
-        client.upload(
-            thumbnail,
-            MediaType::StickerPackThumbnail,
-            UploadOptions::new().with_media_key(key),
+        upload_retry::with_retry(
+            || false,
+            || {
+                client.upload(
+                    thumbnail.clone(),
+                    MediaType::StickerPackThumbnail,
+                    UploadOptions::new().with_media_key(key),
+                )
+            },
         ),
-    )
-    .map_err(|error| error.to_string())?;
+    )?;
     let metadata = StickerPackMetadata::new(pack_id, name, publisher);
     let message =
         build_sticker_pack_message(&zip, &zip_upload.into(), &thumbnail_upload.into(), metadata)

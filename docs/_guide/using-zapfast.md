@@ -379,6 +379,10 @@ it again. A live-location share shows the position this linked device received;
 WhatsApp sends later positions only to the phone. ZapFast marks when newer
 positions are available there, but cannot follow the moving location here.
 
+When WhatsApp's media servers are too busy to take an upload, the file is tried
+again up to three more times over about half a minute. If they stay busy, a
+message says so and you can send it again a few minutes later.
+
 ## Locations
 
 **Send location** in the plus menu beside the message field opens a dialog that

@@ -65,6 +65,7 @@ mod star_recovery;
 mod status;
 mod sticker_pace;
 mod stickers;
+mod upload_retry;
 #[cfg(test)]
 mod write_batching;
 
@@ -13766,10 +13767,11 @@ async fn upload_media(
     uploading: Option<&Uploading>,
 ) -> Result<whatsapp_rust::upload::UploadResponse, String> {
     let Some(uploading) = uploading else {
-        return client
-            .upload(bytes, media_type, UploadOptions::default())
-            .await
-            .map_err(|error| error.to_string());
+        return upload_retry::with_retry(
+            || false,
+            || client.upload(bytes.clone(), media_type, UploadOptions::default()),
+        )
+        .await;
     };
     if uploading.cancelled() {
         return Err(UPLOAD_CANCELLED.to_owned());
@@ -13783,22 +13785,26 @@ async fn upload_media(
     .await
     .map_err(|error| error.to_string())?
     .map_err(|error| error.to_string())?;
-    let info = whatsapp_rust::wacore::upload::EncryptedMediaInfo {
-        media_key: encrypted.media_key,
-        file_sha256: encrypted.file_sha256,
-        file_enc_sha256: encrypted.file_enc_sha256,
-        file_length,
-        streaming_sidecar: encrypted.streaming_sidecar,
-    };
-    let source = Counted {
-        data: Arc::new(encrypted.data_to_upload),
-        progress: Arc::clone(&uploading.progress),
-        gate: uploading.gate.clone(),
-    };
-    client
-        .upload_stream(source, info, media_type)
-        .await
-        .map_err(|error| error.to_string())
+    let data = Arc::new(encrypted.data_to_upload);
+    upload_retry::with_retry(
+        || uploading.cancelled(),
+        || {
+            let info = whatsapp_rust::wacore::upload::EncryptedMediaInfo {
+                media_key: encrypted.media_key,
+                file_sha256: encrypted.file_sha256,
+                file_enc_sha256: encrypted.file_enc_sha256,
+                file_length,
+                streaming_sidecar: encrypted.streaming_sidecar.clone(),
+            };
+            let source = Counted {
+                data: Arc::clone(&data),
+                progress: Arc::clone(&uploading.progress),
+                gate: uploading.gate.clone(),
+            };
+            client.upload_stream(source, info, media_type)
+        },
+    )
+    .await
 }
 
 /// Uploads a recording and builds a push-to-talk message with waveform.
@@ -13811,10 +13817,7 @@ async fn prepare_voice(
 ) -> Result<Prepared, String> {
     let mime = "audio/ogg; codecs=opus".to_owned();
     let size = bytes.len() as u64;
-    let upload = client
-        .upload(bytes.clone(), MediaType::Audio, UploadOptions::default())
-        .await
-        .map_err(|error| error.to_string())?;
+    let upload = upload_media(client, bytes.clone(), MediaType::Audio, None).await?;
     let message = audio_message(upload, {
         let mut options = AudioOptions::default()
             .with_mimetype(mime.clone())
@@ -14046,10 +14049,7 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
     })
     .await
     .map_err(|error| error.to_string())??;
-    let upload = client
-        .upload(bytes.clone(), MediaType::Sticker, UploadOptions::default())
-        .await
-        .map_err(|error| error.to_string())?;
+    let upload = upload_media(client, bytes.clone(), MediaType::Sticker, None).await?;
     let message = {
         let mut proto = wa::Message::default();
         proto.sticker_message = MessageField::some({
