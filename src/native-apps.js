@@ -1,11 +1,7 @@
 'use strict';
-// Aplikasi native (sidecar): program desktop yang dijalankan Ruangin sebagai proses anak,
-// bukan halaman web di dalam WebContentsView. Yang pertama adalah ZapFast, klien WhatsApp
-// native (Rust) dari github.com/crmne/zapfast.
-//
-// ZapFast hanya boleh berjalan satu instance per pengguna; membuka exe-nya lagi saat sudah
-// berjalan akan memunculkan jendela yang ada (protokol single-instance bawaan ZapFast),
-// jadi "buka jendela" cukup dengan menjalankan exe sekali lagi.
+// Aplikasi native (sidecar): program desktop resmi yang dijalankan Ruangin sebagai proses anak,
+// bukan halaman web di dalam WebContentsView. Untuk Ruangin (Reguler), aplikasi native bawaan
+// adalah Telegram Desktop portable resmi.
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -18,30 +14,6 @@ function releaseBase(repo, version) {
 
 /** Daftar aplikasi native yang dikenal. Kunci = `type` di katalog. */
 const NATIVE_APPS = {
-  zapfast: {
-    key: 'zapfast',
-    exe: 'zapfast.exe',
-    // Path exe relatif terhadap folder aplikasi; ZapFast berupa satu exe di akar folder.
-    exeRel: 'zapfast.exe',
-    dir: 'zapfast',
-    // Hanya exe yang disimpan setelah ekstraksi; sisanya (zip, folder pembungkus) dibuang.
-    keepTree: false,
-    // --start-hidden sengaja tidak dipakai: jendela ZapFast adalah tempat melihat chat.
-    args: [],
-    // Rilis resmi yang diunduh saat exe belum ada di komputer.
-    release: {
-      version: '0.21.3',
-      base: 'https://github.com/crmne/zapfast/releases/download/v0.21.3',
-      zip: 'zapfast-v0.21.3-x86_64-pc-windows-msvc.zip',
-      checksums: 'checksums.txt',
-      // Pembaruan otomatis: rilis terbaru dibaca dari GitHub, lalu aset zip Windows
-      // dipilih dari namanya. Tanpa `api`, aplikasi ini hanya dipasang sekali.
-      repo: 'crmne/zapfast',
-      api: 'https://api.github.com/repos/crmne/zapfast/releases/latest',
-      asset: 'zapfast-v{version}-x86_64-pc-windows-msvc.zip',
-      assetPattern: 'x86_64-pc-windows-msvc\\.zip$'
-    }
-  },
   telegram: {
     key: 'telegram',
     exe: 'Telegram.exe',
@@ -55,7 +27,11 @@ const NATIVE_APPS = {
       version: '7.5.0',
       base: 'https://github.com/telegramdesktop/tdesktop/releases/download/v7.5.0',
       zip: 'td-portable-win-x64-7.5.0.zip',
-      checksums: null
+      checksums: null,
+      repo: 'telegramdesktop/tdesktop',
+      api: 'https://api.github.com/repos/telegramdesktop/tdesktop/releases/latest',
+      asset: 'tportable-x64.{version}.zip',
+      assetPattern: '^(?:tportable-x64\\.|td-portable-win-x64-).*\\.zip$'
     }
   }
 };
@@ -127,12 +103,18 @@ function latestFromApi(json, def) {
   const r = def && def.release;
   const tag = String(json && json.tag_name || '').trim().replace(/^v/i, '');
   if (!r || !r.repo || !/^\d+(\.\d+)*$/.test(tag)) return null;
-  const names = (json.assets || []).map((a) => String(a && a.name || ''));
+  const assets = Array.isArray(json.assets) ? json.assets : [];
   const pattern = new RegExp(r.assetPattern || '');
   // Hanya aset yang benar-benar ada di rilis itu; rilis tanpa zip Windows dilewati.
-  const zip = names.find((n) => pattern.test(n));
-  if (!zip) return null;
-  return { ...r, version: tag, zip, base: releaseBase(r.repo, tag) };
+  const matched = assets.find((a) => pattern.test(String(a && a.name || '')));
+  if (!matched || !matched.name) return null;
+  let base = releaseBase(r.repo, tag);
+  if (matched.browser_download_url) {
+    const dl = String(matched.browser_download_url);
+    const slash = dl.lastIndexOf('/');
+    if (slash > 0) base = dl.slice(0, slash);
+  }
+  return { ...r, version: tag, zip: String(matched.name), base };
 }
 
 /** Nama berkas penanda versi yang benar-benar terpasang di sebuah folder aplikasi. */
@@ -354,7 +336,11 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
     let target;
     if (def.keepTree) {
       target = path.join(dir, def.exeRel || def.exe);
-      if (!fs.existsSync(target)) throw new Error('extract');
+      if (!fs.existsSync(target)) {
+        const found = findFile(dir, def.exe);
+        if (!found) throw new Error('extract');
+        target = found;
+      }
       writeInstalled(dir, { type: def.key, version: release.version, zip: release.zip });
       return target;
     }

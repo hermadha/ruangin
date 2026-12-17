@@ -445,6 +445,7 @@
       h('div', { class: 'cat' }, t('perf.other')), extra,
       h('div', { class: 'cat' }, t('perf.advanced')),
       h('div', { style: { marginTop: '10px' } },
+        check(t('perf.speed'), t('perf.speedSub'), c.speedMode !== false, (v) => call('settings:set', { speedMode: v })),
         check(t('perf.spell'), t('perf.spellSub'), !!c.spellcheck, (v) => call('settings:set', { spellcheck: v })),
         check(t('perf.gpu'), t('perf.gpuSub'), c.hardwareAccel !== false, (v) => { call('settings:set', { hardwareAccel: v }); toast(t('perf.restart')); })));
     m.footEl.replaceChildren(
@@ -631,7 +632,7 @@
           }, icon('external'), installing ? t('common.loading') : missing ? t('native.download') : t('native.open')),
           running ? h('button', { class: 'btn', onclick: () => api.invoke('svc:sleep', svc.id) }, icon('moon'), t('perf.sleep')) : null),
         missing ? h('p', { class: 'muted' }, ar.error ? t('native.errInstall') : t('native.missingHint')) : null,
-        running ? h('p', { class: 'muted' }, t('native.windowHint')) : null));
+        running ? h('p', { class: 'muted' }, t('native.windowHint', { name: svc.name })) : null));
   }
 
   function render() {

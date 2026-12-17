@@ -62,6 +62,7 @@ function load() {
     OpenProcess: kernel32.func('void* __stdcall OpenProcess(uint32 access, int inherit, uint32 pid)'),
     CloseHandle: kernel32.func('bool __stdcall CloseHandle(void* h)'),
     GetProcessMemoryInfo: psapi.func('bool __stdcall GetProcessMemoryInfo(void* h, _Out_ RUANGIN_MEMORY_COUNTERS* c, uint32 cb)'),
+    EmptyWorkingSet: psapi.func('bool __stdcall EmptyWorkingSet(void* h)'),
     IsWindow: user32.func('bool __stdcall IsWindow(void* hWnd)'),
     IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(void* hWnd)'),
     GetParent: user32.func('void* __stdcall GetParent(void* hWnd)'),
@@ -218,6 +219,26 @@ function processMemoryMb(pid) {
   }
 }
 
+/** Pangkas working set RAM proses native (mis. Telegram saat tidak aktif/tersembunyi). */
+function trimWorkingSet(pid) {
+  const f = load();
+  if (!f || !pid) return false;
+  const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+  const PROCESS_SET_QUOTA = 0x0100;
+  let handle = null;
+  try {
+    handle = f.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, 0, pid);
+    if (!handle) return false;
+    return !!f.EmptyWorkingSet(handle);
+  } catch {
+    return false;
+  } finally {
+    if (handle) {
+      try { f.CloseHandle(handle); } catch { /* proses sudah hilang */ }
+    }
+  }
+}
+
 module.exports = {
   available: () => !!load(),
   childStyle,
@@ -226,6 +247,7 @@ module.exports = {
   ownsForeground,
   foregroundHwnd,
   processMemoryMb,
+  trimWorkingSet,
   attach,
   place,
   hide,

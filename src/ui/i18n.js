@@ -57,7 +57,7 @@
       'native.installing': 'Mengunduh {p}%…',
       'native.download': 'Unduh & buka',
       'native.errInstall': 'Unduhan gagal. Periksa koneksi lalu coba lagi.',
-      'native.windowHint': 'Jendela ZapFast ditempel di area ini. Klik ikonnya kapan saja untuk memunculkan lagi.',
+      'native.windowHint': 'Jendela {name} ditempel di area ini. Klik ikonnya kapan saja untuk memunculkan lagi.',
 
       'edit.title': 'Pengaturan {name}',
       'edit.mute': 'Bisukan aplikasi ini',
@@ -161,6 +161,8 @@
       'perf.framesSub': 'Iklan, widget, atau jendela login di dalam aplikasi web',
       'perf.spell': 'Pemeriksa ejaan',
       'perf.spellSub': 'Garis merah di bawah kata salah ketik. Kamusnya dimuat untuk setiap aplikasi, jadi mematikannya menghemat RAM.',
+      'perf.speed': 'Mode cepat WhatsApp Web',
+      'perf.speedSub': 'Blokir telemetri non-esensial, preconnect server WhatsApp, dan matikan efek blur berat agar lebih responsif dan hemat RAM.',
       'perf.gpu': 'Akselerasi perangkat keras (GPU)',
       'perf.gpuSub': 'Bawaan mati untuk menghemat RAM (proses GPU bisa memakan 150 MB lebih). Nyalakan hanya jika video atau gulir terasa patah-patah. Berlaku setelah Ruangin dimulai ulang.',
       'perf.restart': 'Mulai ulang Ruangin (keluar lewat tray) agar berlaku.',
@@ -201,7 +203,7 @@
       'top.palette': 'Palet perintah',
 
       'empty.welcome': 'Selamat datang di Ruangin',
-      'empty.desc': 'WhatsApp dan Telegram dalam satu jendela. Keduanya aplikasi native, bukan tab browser.',
+      'empty.desc': 'WhatsApp Web (dioptimasi) dan Telegram Desktop resmi dalam satu jendela ringan.',
       'empty.addFirst': 'Tambah aplikasi pertama',
       'empty.pick': 'Pilih aplikasi',
       'empty.pickDesc': 'Klik salah satu ikon di bilah sebelah kiri.',
@@ -284,7 +286,7 @@
       'native.installing': 'Downloading {p}%…',
       'native.download': 'Download & open',
       'native.errInstall': 'Download failed. Check your connection and try again.',
-      'native.windowHint': 'The ZapFast window is docked here. Click its icon any time to bring it back.',
+      'native.windowHint': 'The {name} window is docked here. Click its icon any time to bring it back.',
 
       'edit.title': '{name} settings',
       'edit.mute': 'Mute this app',
@@ -388,6 +390,8 @@
       'perf.framesSub': 'Ads, widgets, or sign-in frames inside web apps',
       'perf.spell': 'Spell checker',
       'perf.spellSub': 'Red underline under misspelled words. Its dictionary loads for every app, so turning it off saves RAM.',
+      'perf.speed': 'WhatsApp Web speed mode',
+      'perf.speedSub': 'Block non-essential telemetry, preconnect WhatsApp servers, and trim heavy blur effects for faster rendering and lower RAM.',
       'perf.gpu': 'Hardware acceleration (GPU)',
       'perf.gpuSub': 'Off by default to save RAM (the GPU process can take 150 MB or more). Turn on only if video or scrolling stutters. Takes effect after Ruangin restarts.',
       'perf.restart': 'Restart Ruangin (quit from the tray) for this to take effect.',
@@ -428,7 +432,7 @@
       'top.palette': 'Command palette',
 
       'empty.welcome': 'Welcome to Ruangin',
-      'empty.desc': 'WhatsApp and Telegram in one window. Both are native apps, not browser tabs.',
+      'empty.desc': 'Optimized WhatsApp Web and official Telegram Desktop in one lightweight window.',
       'empty.addFirst': 'Add your first app',
       'empty.pick': 'Pick an app',
       'empty.pickDesc': 'Click one of the icons in the left bar.',

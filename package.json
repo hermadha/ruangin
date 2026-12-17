@@ -1,15 +1,15 @@
 {
   "name": "ruangin",
   "productName": "Ruangin",
-  "version": "0.4.0",
-  "description": "Jembatan dari Ruangin Electron ke Ruangin native.",
-  "main": "src/bridge.js",
+  "version": "1.0.0",
+  "description": "WhatsApp Web (dioptimasi) dan Telegram Desktop resmi dalam satu jendela ringan.",
+  "main": "src/main.js",
   "author": "Mas Aufar",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/bridge.test.js",
+    "test": "node --test test/*.test.js",
     "icon": "python3 build/make-icon.py",
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "node -r ./build/no-wine.js node_modules/electron-builder/cli.js --win nsis --x64",
@@ -24,10 +24,12 @@
       "output": "dist"
     },
     "files": [
-      "src/bridge.js",
-      "src/bridge-core.js",
+      "src/**/*",
       "build/icon.png",
       "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -59,7 +61,7 @@
       {
         "provider": "github",
         "owner": "hermadha",
-        "repo": "ruangin",
+        "repo": "ruangin-releases",
         "releaseType": "release"
       }
     ]

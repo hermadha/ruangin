@@ -12,6 +12,9 @@ const { createUpdater, loadFeed } = require('./updater');
 const { nativeForType, createRunner } = require('./native-apps');
 const { createNativeUpdater } = require('./native-update');
 const embed = require('./win-embed');
+const {
+  CHROMIUM_SWITCHES, WHATSAPP_PRECONNECT_ORIGINS, isWhatsAppUrl, shouldBlockRequest, speedCssFor, cleanUserAgent
+} = require('./speed');
 const I18N = require('./ui/i18n');
 
 /** Fungsi terjemah untuk bahasa yang dipilih; diganti saat bahasa diubah. */
@@ -28,14 +31,10 @@ const ICON_PATH = path.join(__dirname, '..', 'build', 'icon.png');
 const EARLY = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8')); } catch { return {}; }
 })();
-// SpareRenderer: Chromium menyiapkan satu proses cadangan yang menganggur. BackForwardCache: halaman lama
-// disimpan utuh di RAM supaya tombol Mundur instan. Keduanya tidak sepadan untuk aplikasi web yang jarang pindah halaman.
-// AudioServiceOutOfProcess dimatikan dan NetworkServiceInProcess2 dinyalakan: layanan audio dan jaringan
-// berjalan di proses utama, jadi dua proses (dan overhead-nya) hilang.
-app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,BackForwardCache,AudioServiceOutOfProcess');
-app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
-// V8 memilih struktur data yang lebih hemat memori daripada yang tercepat.
-app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
+for (const [flag, val] of CHROMIUM_SWITCHES) {
+  if (val !== undefined) app.commandLine.appendSwitch(flag, val);
+  else app.commandLine.appendSwitch(flag);
+}
 // GPU mati secara bawaan: proses GPU memakan 130 MB lebih (makin besar untuk WhatsApp yang penuh gambar).
 // Hanya menyala jika pengguna sendiri memilihnya di dialog Performa (gpuChosen).
 const GPU_ON = EARLY.gpuChosen === true && EARLY.hardwareAccel === true;
@@ -55,11 +54,12 @@ const DEFAULTS = {
   launchAtLogin: false,
   hibernateMin: 10,     // tidurkan aplikasi yang tidak "selalu aktif" setelah sekian menit tidak dipakai
   spellcheck: false,    // kamus ejaan dimuat terpisah untuk setiap sesi, jadi dimatikan secara bawaan
+  speedMode: true,      // blokir telemetri non-esensial, preconnect WhatsApp Web, dan pangkas CSS berat
   hardwareAccel: false, // berlaku setelah Ruangin dimulai ulang
   gpuChosen: false,     // true setelah pengguna sendiri mengubah pilihan GPU
   lock: null,
   bounds: null,
-  seeded: false         // true setelah aplikasi bawaan (WhatsApp ZapFast + Telegram) ditambahkan
+  seeded: false         // true setelah aplikasi bawaan (WhatsApp Web + Telegram) ditambahkan
 };
 
 // ---------- Penyimpanan ----------
@@ -176,9 +176,9 @@ function tryEmbed(id, attempt = 0) {
     syncViews();
     return;
   }
-  if (attempt >= 25) { nativeDebug('menyerah menempel', id); return; } // ~10 detik
+  if (attempt >= 35) { nativeDebug('menyerah menempel', id); return; }
   clearTimeout(embedTimers.get(id));
-  embedTimers.set(id, setTimeout(() => tryEmbed(id, attempt + 1), 400));
+  embedTimers.set(id, setTimeout(() => tryEmbed(id, attempt + 1), attempt < 20 ? 150 : 400));
 }
 
 function detachEmbedded(id) {
@@ -447,15 +447,20 @@ const ALLOWED_PERMISSIONS = new Set([
   'clipboard-read', 'openExternal', 'speaker-selection'
 ]);
 
-function setupSession(ses) {
+function setupSession(ses, svcUrl) {
   if (ses.__ruangReady) return;
   ses.__ruangReady = true;
-  const ua = ses.getUserAgent()
-    .replace(/\s*Electron\/[\d.]+/i, '')
-    .replace(new RegExp('\\s*' + app.getName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\/[\\d.]+', 'i'), '');
-  ses.setUserAgent(ua);
+  ses.setUserAgent(cleanUserAgent(ses.getUserAgent(), app.getName()));
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  ses.webRequest.onBeforeRequest((details, cb) => {
+    cb({ cancel: store.data.speedMode !== false && shouldBlockRequest(details.url) });
+  });
+  if (store.data.speedMode !== false && isWhatsAppUrl(svcUrl) && typeof ses.preconnect === 'function') {
+    for (const origin of WHATSAPP_PRECONNECT_ORIGINS) {
+      try { ses.preconnect({ url: origin, numSockets: 2 }); } catch { /* abaikan */ }
+    }
+  }
 }
 
 function isMuted(svc) {
@@ -513,7 +518,7 @@ function ensureView(id) {
   if (isNative(svc)) { startNative(id); return null; }
 
   const ses = sessionFor(id);
-  setupSession(ses);
+  setupSession(ses, svc.url);
   ses.setSpellCheckerEnabled(!!store.data.spellcheck);
   const view = new WebContentsView({
     webPreferences: {
@@ -586,6 +591,10 @@ function ensureView(id) {
     wc.setZoomFactor(s.zoom || 1);
     wc.executeJavaScript(NOTIF_PATCH, true).catch(() => {});
     applyMute(id);
+    if (store.data.speedMode !== false) {
+      const speedCss = speedCssFor(s.url);
+      if (speedCss) wc.insertCSS(speedCss).catch(() => {});
+    }
     if (s.css) wc.insertCSS(String(s.css).slice(0, 20000)).catch(() => {});
   });
   wc.on('before-input-event', (event, input) => handleShortcut(event, input));
@@ -700,12 +709,21 @@ async function trimMemory(wc) {
   }
 }
 
-/** Rapikan RAM aplikasi di latar; saat jendela disembunyikan, termasuk aplikasi aktif dan antarmuka. */
+/** Rapikan RAM aplikasi di latar; saat jendela disembunyikan, termasuk aplikasi aktif, aplikasi native, dan antarmuka. */
 async function trimBackground() {
   if (!win || win.isDestroyed()) return;
   const hidden = windowHidden();
   for (const [id, v] of views) {
     if ((hidden || id !== store.data.activeService) && !isBusy(id)) await trimMemory(v.webContents);
+  }
+  if (nativeRunner) {
+    for (const s of store.data.services) {
+      if (!isNative(s) || !nativeRunner.isRunning(s.id)) continue;
+      if (hidden || s.id !== store.data.activeService) {
+        const pid = nativeRunner.pid(s.id);
+        if (pid) embed.trimWorkingSet(pid);
+      }
+    }
   }
   if (hidden) await trimMemory(win.webContents);
 }
@@ -1193,6 +1211,7 @@ function registerIpc() {
       store.data.spellcheck = !!patch.spellcheck;
       for (const id of views.keys()) sessionFor(id).setSpellCheckerEnabled(store.data.spellcheck);
     }
+    if ('speedMode' in patch) store.data.speedMode = !!patch.speedMode;
     if ('hardwareAccel' in patch) { store.data.hardwareAccel = !!patch.hardwareAccel; store.data.gpuChosen = true; } // berlaku setelah mulai ulang
     if (I18N.LANGS.includes(patch.lang) && patch.lang !== store.data.lang) {
       store.data.lang = patch.lang;
@@ -1278,11 +1297,22 @@ function start() {
     nativeRoot: path.join(app.getPath('userData'), 'native'),
     onExit: (id) => { detachEmbedded(id); nativeRt(id, { running: false }); pushState(); }
   });
-  // Ikon berupa alamat web (versi lama) diganti ikon yang sudah dirapikan.
+  // Migrasi layanan ZapFast lama ke WhatsApp Web yang dioptimasi, dan rapikan ikon alamat web.
+  let migrated = false;
   for (const sv of store.data.services) {
+    if (sv.type === 'zapfast') {
+      sv.type = 'whatsapp';
+      delete sv.native;
+      sv.url = 'https://web.whatsapp.com';
+      sv.color = '#25D366';
+      sv.icon = null;
+      delete sv.iconSrc;
+      migrated = true;
+    }
     if (sv.icon && !sv.icon.startsWith('data:')) { sv.icon = null; delete sv.iconSrc; }
-    if (!sv.icon) sv.icon = iconSvc.cached(sv.url);
+    if (!sv.icon && sv.url) sv.icon = iconSvc.cached(sv.url);
   }
+  if (migrated) store.save();
   catalogReady = prefetchCatalog();
   updater = createUpdater({
     autoUpdater: app.isPackaged ? require('electron-updater').autoUpdater : null,
@@ -1321,15 +1351,23 @@ function start() {
   Menu.setApplicationMenu(null);
   locked = !!store.data.lock;
 
-  // Instalasi baru langsung berisi dua aplikasi bawaan: WhatsApp (ZapFast) dan Telegram.
+  // Instalasi baru langsung berisi dua aplikasi bawaan: WhatsApp Web (dioptimasi) dan Telegram Desktop resmi.
   if (!store.data.services.length && !store.data.seeded) {
     for (const entry of CATALOG) {
-      if (!entry.native) continue;
-      store.data.services.push({
-        id: newId(), type: entry.type, native: entry.type,
-        name: entry.name, url: '', icon: null, color: entry.color,
-        muted: false, keepAlive: !!entry.bg, zoom: 1, css: ''
-      });
+      const svc = {
+        id: newId(),
+        type: entry.type,
+        name: entry.name,
+        url: entry.native ? '' : entry.url,
+        icon: entry.native ? null : iconSvc.cached(entry.url),
+        color: entry.color,
+        muted: false,
+        keepAlive: !!entry.bg,
+        zoom: 1,
+        css: ''
+      };
+      if (entry.native) svc.native = entry.native;
+      store.data.services.push(svc);
     }
     store.data.activeService = store.data.services[0]?.id || null;
     store.data.seeded = true;

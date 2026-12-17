@@ -1,17 +1,16 @@
 'use strict';
-// Daftar aplikasi yang bisa ditambahkan.
+// Daftar aplikasi bawaan Ruangin (Reguler).
 //
-// Ruangin kini cangkang untuk dua aplikasi pesan native: WhatsApp lewat ZapFast dan Telegram
-// Desktop. Keduanya program desktop sungguhan (sidecar) yang jendelanya ditempelkan ke dalam
-// jendela Ruangin, bukan halaman web di dalam WebContentsView.
+// WhatsApp menggunakan WhatsApp Web yang dioptimasi (pemblokiran telemetri, preconnect,
+// hibernasi & pemangkasan RAM), sedangkan Telegram menggunakan Telegram Desktop resmi
+// (sidecar) yang jendelanya ditempelkan ke dalam jendela Ruangin lewat Win32 SetParent.
 // bg: true = dijalankan otomatis saat Ruangin dibuka.
 const CATALOG = [
   {
-    type: 'zapfast',
-    native: 'zapfast',
+    type: 'whatsapp',
     name: 'WhatsApp',
-    url: '',
-    color: '#25a05a',
+    url: 'https://web.whatsapp.com',
+    color: '#25D366',
     bg: true,
     cat: 'Pesan'
   },

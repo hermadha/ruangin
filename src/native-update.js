@@ -43,13 +43,40 @@ function stagedUpdate(nativeRoot, def) {
 }
 
 /**
- * Tukar exe terpasang dengan hasil unduhan di folder sementara. Exe lama disimpan
- * sebagai `<exe>.old` selama penyalinan; bila gagal, exe lama dikembalikan.
+ * Tukar exe (atau folder aplikasi ber-tree seperti Telegram/) terpasang dengan hasil unduhan
+ * di folder sementara. Versi lama disimpan sebagai `.old` selama penyalinan; bila gagal,
+ * versi lama dikembalikan dan folder data akun (mis. `data/`) tidak disentuh.
  */
 function applyStaged({ def, dir, stagedDir: staged }) {
   const rel = def.exeRel || def.exe;
   const src = path.join(staged, rel);
   if (!fs.existsSync(src)) throw new Error('nostage');
+  const parts = String(rel).split(/[\\/]+/).filter(Boolean);
+
+  if (def.keepTree && parts.length > 1) {
+    const topSub = parts[0];
+    const stagedSub = path.join(staged, topSub);
+    const dstSub = path.join(dir, topSub);
+    const backupSub = `${dstSub}.old`;
+    fs.mkdirSync(dir, { recursive: true });
+    const hadOld = fs.existsSync(dstSub);
+    if (hadOld) {
+      try { fs.rmSync(backupSub, { recursive: true, force: true }); } catch { /* sisa percobaan sebelumnya */ }
+      fs.renameSync(dstSub, backupSub);
+    }
+    try {
+      fs.cpSync(stagedSub, dstSub, { recursive: true });
+    } catch (err) {
+      try { fs.rmSync(dstSub, { recursive: true, force: true }); } catch { /* bersihkan parsial */ }
+      if (hadOld) { try { fs.renameSync(backupSub, dstSub); } catch { /* biarkan .old */ } }
+      throw err;
+    }
+    try { fs.copyFileSync(path.join(staged, MARKER), path.join(dir, MARKER)); } catch { /* penanda opsional */ }
+    try { fs.rmSync(backupSub, { recursive: true, force: true }); } catch { /* masih terkunci sebentar */ }
+    fs.rmSync(staged, { recursive: true, force: true });
+    return path.join(dir, rel);
+  }
+
   const dst = path.join(dir, rel);
   const backup = `${dst}.old`;
   fs.mkdirSync(path.dirname(dst), { recursive: true });

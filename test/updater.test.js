@@ -24,6 +24,8 @@ test('loadFeed: github, generic, kosong, rusak', () => {
   assert.equal(loadFeed(w({ provider: 'generic', url: 'http://x.id' })), null);
   assert.equal(loadFeed(w('{rusak')), null);
   assert.equal(loadFeed(path.join(d, 'tidak-ada.json')), null);
+  const bundled = loadFeed(path.join(__dirname, '..', 'src', 'update-config.json'));
+  assert.deepEqual(bundled, { provider: 'github', owner: 'hermadha', repo: 'ruangin-releases' });
 });
 
 test('nonaktif saat mode pengembangan atau tanpa sumber', async () => {

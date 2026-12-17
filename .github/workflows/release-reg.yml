@@ -1,0 +1,93 @@
+name: Rilis Ruangin [Reg]
+
+# Tag reg-v* membangun Ruangin [Reg] (nama aplikasi: Ruangin) dan melampirkan
+# Ruangin-Setup-<versi>.exe + latest.yml ke rilis Latest pada repo publik
+# hermadha/ruangin-releases tanpa menyentuh aset Ruangin [Lite].
+# Repo sumber tetap privat.
+on:
+  push:
+    tags: ['reg-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: build Ruangin [Reg] Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Pasang dependensi
+        run: npm ci
+      - name: Tes unit
+        run: npm test
+      - name: Build installer
+        run: npm run dist
+      - name: Periksa hasil build
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/latest.yml)) { throw "dist/latest.yml tidak ditemukan" }
+          if (-not (Get-ChildItem dist/Ruangin-Setup-*.exe)) { throw "Installer Ruangin-Setup tidak ditemukan" }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruangin-reg-windows
+          path: |
+            dist/Ruangin-Setup-*.exe
+            dist/latest.yml
+          if-no-files-found: error
+
+  publish:
+    name: terbitkan ke repo rilis publik
+    needs: [windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ruangin-reg-windows
+          path: dist
+      - name: Unggah ke rilis Latest hermadha/ruangin-releases
+        env:
+          GH_TOKEN: ${{ secrets.RUANGIN_RELEASES_TOKEN }}
+          RELEASES_REPO: hermadha/ruangin-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::RUANGIN_RELEASES_TOKEN belum diisi."
+            exit 1
+          fi
+          ver=$(grep -m1 '^version:' dist/latest.yml | awk '{print $2}' | tr -d '\r')
+          if [ -z "$ver" ]; then
+            echo "::error::Versi tidak terbaca dari dist/latest.yml"
+            exit 1
+          fi
+
+          if gh api "repos/${RELEASES_REPO}/releases/latest" > rest_latest.json 2>/dev/null; then
+            tag=$(python3 -c "import json; print(json.load(open('rest_latest.json'))['tag_name'])")
+            # Hapus aset Ruangin [Reg] lama saja; aset Ruangin [Lite] & tanda tangannya dibiarkan utuh.
+            for id in $(python3 -c "import json,re; d=json.load(open('rest_latest.json')); print(' '.join(str(a['id']) for a in d.get('assets',[]) if a['name']=='latest.yml' or re.match(r'^Ruangin-Setup-.*\\.exe$', a['name'], re.I)))"); do
+              gh api -X DELETE "repos/${RELEASES_REPO}/releases/assets/${id}"
+            done
+            gh release upload "$tag" -R "$RELEASES_REPO" --clobber dist/Ruangin-Setup-*.exe dist/latest.yml
+            has_lite=$(python3 -c "import json; d=json.load(open('rest_latest.json')); print('1' if any(a['name'].lower().startswith('ruangin-lite-') for a in d.get('assets',[])) or d.get('tag_name','').startswith('v') else '0')")
+            if [ "$has_lite" = "1" ]; then
+              title="Ruangin [Lite] ${tag} & Ruangin [Reg] v${ver}"
+            else
+              title="Ruangin [Reg] v${ver}"
+            fi
+            gh release edit "$tag" -R "$RELEASES_REPO" --title "$title"
+          else
+            gh release create "reg-v${ver}" -R "$RELEASES_REPO" \
+              --title "Ruangin [Reg] v${ver}" \
+              --notes "Rilis Ruangin [Reg] v${ver} (aplikasi: Ruangin)." \
+              dist/Ruangin-Setup-*.exe dist/latest.yml
+          fi

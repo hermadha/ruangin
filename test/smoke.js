@@ -97,12 +97,12 @@ async function cdp(wsUrl) {
     for (let i = 0; i < 20 && !(await c.evaluate("!!document.querySelector('.svc .logo img')")); i++) await sleep(300);
     assert.ok(await c.evaluate("!!document.querySelector('.svc .logo img')"), 'favicon tampil di rail');
 
-    // katalog kini berisi dua aplikasi native, bukan daftar layanan web
+    // katalog berisi WhatsApp Web dan Telegram Desktop resmi
     await c.evaluate("document.querySelector('.ibtn[title=\"Tambah aplikasi\"]').click()");
     for (let i = 0; i < 40 && (await c.evaluate("document.querySelectorAll('.modal .tile').length")) < 2; i++) await sleep(300);
     assert.deepEqual(
       await c.evaluate("[...document.querySelectorAll('.modal .tile b')].map((b) => b.textContent)"),
-      ['WhatsApp', 'Telegram'], 'katalog dua aplikasi native'
+      ['WhatsApp', 'Telegram'], 'katalog WhatsApp dan Telegram'
     );
     await c.evaluate("document.querySelector('.modal header .ibtn').click()");
     await sleep(200);
