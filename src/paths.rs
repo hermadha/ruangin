@@ -13,7 +13,7 @@ use crate::model::AccountId;
 /// on Windows that folder is `%APPDATA%\Ruangin`, which the Electron Ruangin
 /// before 1.0 used and its installer removes during the move to 1.0.
 const ORG: &str = "ruangin-app";
-const NAME: &str = "ruangin";
+const NAME: &str = "ruangin-lite";
 
 /// Where ZapFast and its earlier names kept their data, newest first.
 const PREVIOUS_ORG: &str = "paolino";
@@ -35,10 +35,10 @@ impl AppDirs {
             None => {
                 let fallback = std::env::current_dir().unwrap_or_default();
                 Self {
-                    config: fallback.join("ruangin-config"),
-                    state: fallback.join("ruangin-state"),
-                    cache: fallback.join("ruangin-cache"),
-                    runtime: fallback.join("ruangin-run"),
+                    config: fallback.join("ruangin-lite-config"),
+                    state: fallback.join("ruangin-lite-state"),
+                    cache: fallback.join("ruangin-lite-cache"),
+                    runtime: fallback.join("ruangin-lite-run"),
                 }
             }
         }
@@ -66,6 +66,12 @@ impl AppDirs {
     /// and settings live under ZapFast's names. Adopting them keeps the account
     /// linked: nobody scans the QR code again after the switch.
     pub fn adopt_previous_names(&self) -> std::io::Result<()> {
+        if let Some(old) = Self::of(ORG, "ruangin") {
+            self.adopt(&old)?;
+        }
+        if let (Some(from), Some(to)) = (eframe::storage_dir("ruangin"), eframe::storage_dir(NAME)) {
+            adopt_directory(&from, &to)?;
+        }
         for name in PREVIOUS_NAMES {
             if let Some(old) = Self::of(PREVIOUS_ORG, name) {
                 self.adopt(&old)?;
@@ -549,9 +555,10 @@ mod tests {
         // Never the Electron app's %APPDATA%\Ruangin, which its uninstall removes.
         assert!(!ORG.eq_ignore_ascii_case("ruangin"));
         let dirs = AppDirs::of(ORG, NAME).unwrap();
-        assert!(dirs.config.to_string_lossy().contains("ruangin"));
+        assert!(dirs.config.to_string_lossy().contains("ruangin-lite"));
         assert!(
-            dirs.state.ends_with("ruangin") || dirs.state.to_string_lossy().contains("ruangin")
+            dirs.state.ends_with("ruangin-lite")
+                || dirs.state.to_string_lossy().contains("ruangin-lite")
         );
     }
 

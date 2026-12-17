@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 
 /// Runs the built executable with every per-user location inside `home`.
 fn zapfast(home: &Path, arguments: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ruangin"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ruangin-lite"));
     command.args(arguments).env_remove("RUST_LOG");
     for variable in [
         "HOME",
@@ -26,7 +26,7 @@ fn zapfast(home: &Path, arguments: &[&str]) -> Output {
     ] {
         command.env(variable, home);
     }
-    command.output().expect("the ruangin executable runs")
+    command.output().expect("the ruangin-lite executable runs")
 }
 
 fn entries(directory: &Path) -> Vec<String> {
@@ -72,7 +72,7 @@ fn update_receipt_and_error_are_taken_off_the_command_line() {
     assert!(output.status.success(), "stderr: {stderr}");
     assert_eq!(
         stdout.trim(),
-        format!("ruangin {}", env!("CARGO_PKG_VERSION")),
+        format!("ruangin-lite {}", env!("CARGO_PKG_VERSION")),
         "stderr: {stderr}"
     );
     assert_eq!(entries(home.path()), Vec::<String>::new());

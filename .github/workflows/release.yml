@@ -1,9 +1,8 @@
-name: Rilis
+name: Rilis Ruangin Lite
 
-# Tag v* membangun Ruangin untuk Windows x64, menandatangani checksums.txt
-# dengan kunci pembaruan Ruangin, lalu menerbitkan rilis GitHub yang dibaca
-# updater bawaan (fastframe-update). Rilis juga membawa latest.yml untuk
-# Ruangin Electron 0.3.x lama, yang menunjuk ke rilis jembatan (BRIDGE_TAG).
+# Tag v* membangun Ruangin Lite untuk Windows x64, menandatangani checksums.txt
+# dengan kunci pembaruan Ruangin Lite, lalu menerbitkan rilis GitHub yang dibaca
+# updater bawaan (fastframe-update).
 on:
   push:
     tags: ['v*']
@@ -14,8 +13,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   TARGET: x86_64-pc-windows-msvc
-  # Rilis jembatan Electron yang memindahkan pengguna 0.3.x ke Ruangin baru.
-  BRIDGE_TAG: v0.4.0
 
 jobs:
   windows:
@@ -48,10 +45,10 @@ jobs:
       - name: Zip portabel
         shell: bash
         run: |
-          name="ruangin-${GITHUB_REF_NAME}-${TARGET}"
+          name="ruangin-lite-${GITHUB_REF_NAME}-${TARGET}"
           mkdir -p "dist/$name"
-          cp "target/${TARGET}/release/ruangin.exe" "dist/$name/"
-          cp README.md LICENSE THIRD-PARTY-NOTICES.md packaging/ruangin-portable.txt "dist/$name/"
+          cp "target/${TARGET}/release/ruangin-lite.exe" "dist/$name/"
+          cp README.md LICENSE THIRD-PARTY-NOTICES.md packaging/ruangin-lite-portable.txt "dist/$name/"
           cd dist
           7z a "$name.zip" "$name"
           rm -rf "$name"
@@ -64,7 +61,7 @@ jobs:
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           $numeric = ($version -split '-')[0]
           & $iscc "/DVersion=$version" "/DNumericVersion=$numeric" /DArch=x86_64 `
-            "/DBinary=$PWD\target\$env:TARGET\release\ruangin.exe" "/DOutputDir=$PWD\dist" `
+            "/DBinary=$PWD\target\$env:TARGET\release\ruangin-lite.exe" "/DOutputDir=$PWD\dist" `
             packaging\windows\ruangin.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem dist
@@ -107,27 +104,13 @@ jobs:
           grep -q -- "-setup.exe$" dist/checksums.txt
           grep -q -- ".zip$" dist/checksums.txt
           cat dist/checksums.txt
-      # Ruangin Electron 0.3.x memakai electron-updater, yang membaca
-      # latest.yml dari rilis terbaru dan menggabungkan url-nya dengan
-      # .../download/<tag rilis ini>/. Jalur "../BRIDGE_TAG/..." mengarah ke
-      # installer jembatan di rilisnya sendiri (URL absolut tidak bisa).
-      - name: latest.yml untuk Ruangin Electron lama
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release download "$BRIDGE_TAG" -R "$GITHUB_REPOSITORY" -p latest.yml -O bridge.yml; then
-            sed -E "s#^(\s*-?\s*(url|path):\s*)([^./][^ ]*)\$#\1../${BRIDGE_TAG}/\3#" bridge.yml > dist/latest.yml
-            cat dist/latest.yml
-          else
-            echo "::warning::Rilis jembatan $BRIDGE_TAG belum ada: rilis ini tanpa latest.yml"
-          fi
       - name: Catatan rilis
         run: |
           notes="packaging/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then
             cp "$notes" release-notes.md
           elif [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            echo "Build pra-rilis Ruangin ${GITHUB_REF_NAME}." > release-notes.md
+            echo "Build pra-rilis Ruangin Lite ${GITHUB_REF_NAME}." > release-notes.md
           else
             echo "::error::Tulis $notes dan push sebelum memberi tag rilis stabil."
             exit 1
@@ -136,18 +119,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--title "Ruangin ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag)
+          flags=(--title "Ruangin [Lite] ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag)
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             flags+=(--prerelease --latest=false)
           else
             flags+=(--latest)
           fi
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${flags[@]}" dist/*
-      # Repo sumber akan dibuat privat, jadi updater membaca rilis dari repo
+      # Repo sumber tetap privat, jadi updater membaca rilis dari repo
       # publik hermadha/ruangin-releases. Token di sini perlu izin Contents:
       # write pada repo itu saja (fine-grained PAT, secret
-      # RUANGIN_RELEASES_TOKEN). latest.yml tidak disalin: jalurnya menunjuk
-      # rilis jembatan yang hanya ada di repo sumber.
+      # RUANGIN_RELEASES_TOKEN).
       - name: Salin ke repo rilis publik
         env:
           GH_TOKEN: ${{ secrets.RUANGIN_RELEASES_TOKEN }}
@@ -157,14 +139,26 @@ jobs:
             echo "::warning::RUANGIN_RELEASES_TOKEN belum diisi: rilis tidak disalin ke $RELEASES_REPO, dan pengguna tidak akan menerima pembaruan ini."
             exit 0
           fi
-          flags=(--title "Ruangin ${GITHUB_REF_NAME}" --notes-file release-notes.md --target main)
+          title="Ruangin [Lite] ${GITHUB_REF_NAME}"
+          extra=()
+          flags=(--notes-file release-notes.md --target main)
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             flags+=(--prerelease --latest=false)
           else
             flags+=(--latest)
+            # Bawa serta aset Ruangin [Reg] terbaru dari rilis Latest sebelumnya agar
+            # auto-updater electron-updater tetap menemukan latest.yml & Ruangin-Setup-*.exe.
+            mkdir -p reg-carry
+            if gh release download -R "$RELEASES_REPO" -p "latest.yml" -p "Ruangin-Setup-*.exe" -D reg-carry 2>/dev/null; then
+              for f in reg-carry/*; do
+                [ -e "$f" ] && extra+=("$f")
+              done
+              if [ -f reg-carry/latest.yml ]; then
+                reg_ver=$(grep -m1 '^version:' reg-carry/latest.yml | awk '{print $2}' | tr -d '\r')
+                if [ -n "$reg_ver" ]; then
+                  title="Ruangin [Lite] ${GITHUB_REF_NAME} & Ruangin [Reg] v${reg_ver}"
+                fi
+              fi
+            fi
           fi
-          files=()
-          for file in dist/*; do
-            [ "$(basename "$file")" = latest.yml ] || files+=("$file")
-          done
-          gh release create "$GITHUB_REF_NAME" -R "$RELEASES_REPO" "${flags[@]}" "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" -R "$RELEASES_REPO" --title "$title" "${flags[@]}" dist/* "${extra[@]}"

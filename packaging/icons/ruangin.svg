@@ -1,17 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
 <defs>
-<linearGradient id="b" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#7b88ff"/>
-<stop offset="1" stop-color="#4a5bf0"/>
-</linearGradient>
-<linearGradient id="d" x1="0" y1="34" x2="0" y2="104" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
-<stop offset="1" stop-color="#ffffff" stop-opacity="0.16"/>
+<linearGradient id="b" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#6d5dfc"/>
+<stop offset="1" stop-color="#2ab7ca"/>
 </linearGradient>
 </defs>
-<rect x="2" y="2" width="124" height="124" rx="30" fill="url(#b)"/>
-<rect x="2.6" y="2.6" width="122.8" height="122.8" rx="29.4" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.2"/>
-<path d="M48.5 104V50a15.5 15.5 0 0 1 31 0V104Z" fill="url(#d)"/>
-<path d="M44 104V48a20 20 0 0 1 40 0V104M34 104H94" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="72" cy="78" r="5" fill="#ffffff"/>
+<rect x="0" y="0" width="128" height="128" rx="28" fill="url(#b)"/>
+<rect x="28.5" y="28.5" width="31" height="31" rx="6.5" fill="#ffffff" fill-opacity="0.96"/>
+<rect x="68.5" y="28.5" width="31" height="31" rx="6.5" fill="#ffffff" fill-opacity="0.70"/>
+<rect x="28.5" y="68.5" width="31" height="31" rx="6.5" fill="#ffffff" fill-opacity="0.70"/>
+<rect x="68.5" y="68.5" width="31" height="31" rx="6.5" fill="#ffffff" fill-opacity="0.96"/>
+<rect x="60" y="86" width="62" height="34" rx="12" fill="#161c30" stroke="#ffffff" stroke-width="2.5"/>
+<path d="M70.2 95.5V110.5H78.2" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M84.2 100.2V110.5" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+<circle cx="84.2" cy="95.4" r="1.9" fill="#ffffff"/>
+<path d="M92.7 96.2V108.2C92.7 109.9 93.7 110.6 95.6 110.6H97.2M89.7 100.4H96.7" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M102.2 105.4H111.7C111.7 101.9 109.6 100 107 100C104.1 100 102.1 102.2 102.1 105.4C102.1 108.7 104.2 110.8 107.4 110.8C109.1 110.8 110.4 110.2 111.3 109.3" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -22,7 +22,7 @@ use tokio::net::TcpStream;
 use whatsapp_rust::transport::{
     Connector, Transport, TransportEvent, TransportFactory, default_tls_connector, from_websocket,
 };
-use whatsapp_rust::wacore::net::{WHATSAPP_WEB_ORIGIN, WHATSAPP_WEB_WS_URL};
+use whatsapp_rust::wacore::net::{TransportError, WHATSAPP_WEB_ORIGIN, WHATSAPP_WEB_WS_URL};
 
 /// How long one address gets before the next one is tried, as RFC 8305 asks.
 ///
@@ -208,9 +208,8 @@ impl Default for HappyEyeballsTransportFactory {
     }
 }
 
-#[whatsapp_rust::async_trait]
-impl TransportFactory for HappyEyeballsTransportFactory {
-    async fn create_transport(&self) -> Result<Link, anyhow::Error> {
+impl HappyEyeballsTransportFactory {
+    async fn dial(&self) -> Result<Link, anyhow::Error> {
         let uri: http::Uri = self.url.parse()?;
         let host = uri.host().unwrap_or("web.whatsapp.com").to_owned();
         let port = uri.port_u16().unwrap_or(443);
@@ -229,6 +228,13 @@ impl TransportFactory for HappyEyeballsTransportFactory {
             .await
             .map_err(|error| anyhow::anyhow!("Could not reach {host}: {error}"))?;
         websocket(&self.connector, uri, &host, stream, &format!("to {addr}")).await
+    }
+}
+
+#[whatsapp_rust::async_trait]
+impl TransportFactory for HappyEyeballsTransportFactory {
+    async fn create_transport(&self) -> Result<Link, TransportError> {
+        Ok(self.dial().await?)
     }
 }
 
@@ -251,8 +257,14 @@ pub async fn websocket(
     stream: TcpStream,
     via: &str,
 ) -> Result<Link, anyhow::Error> {
+    let connector = match connector.get() {
+        Some(connector) => connector,
+        None => {
+            let fresh = default_tls_connector()?;
+            connector.get_or_init(|| fresh)
+        }
+    };
     let stream = connector
-        .get_or_init(default_tls_connector)
         .wrap(host, stream)
         .await
         .map_err(|error| {

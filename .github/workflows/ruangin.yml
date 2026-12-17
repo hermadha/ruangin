@@ -1,7 +1,7 @@
-name: Ruangin
+name: Ruangin Lite
 
 # Linux: tes dan tangkapan layar mode demo (cepat, untuk memeriksa UI).
-# Windows: tes, ruangin.exe rilis, dan installer. Rilis bertag v* ditangani release.yml.
+# Windows: tes, ruangin-lite.exe rilis, dan installer. Rilis bertag v* ditangani release.yml.
 # Keduanya memakai fitur telegram, dengan TDLib dari .github/actions/tdlib.
 on:
   push:
@@ -43,7 +43,7 @@ jobs:
           for page in chat chat,light empty settings settings-account login pair about info telegram-login telegram-password; do
             name=$(echo "$page" | tr ',' '-')
             xvfb-run -a -s "-screen 0 1400x900x24" \
-              target/debug/ruangin --demo-page "$page" --demo-titlebar \
+              target/debug/ruangin-lite --demo-page "$page" --demo-titlebar \
               --demo-shot "shots/$name.png" --demo-shot-delay 4000 || echo "gagal: $page"
           done
           ls -la shots
@@ -78,12 +78,12 @@ jobs:
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DVersion=$version" /DArch=x86_64 "/DBinary=$PWD\target\release\ruangin.exe" "/DOutputDir=$PWD\dist" packaging\windows\ruangin.iss
+          & $iscc "/DVersion=$version" /DArch=x86_64 "/DBinary=$PWD\target\release\ruangin-lite.exe" "/DOutputDir=$PWD\dist" packaging\windows\ruangin.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
-          name: ruangin-windows
+          name: ruangin-lite-windows
           path: |
-            target/release/ruangin.exe
+            target/release/ruangin-lite.exe
             dist/*.exe

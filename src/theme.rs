@@ -1106,33 +1106,20 @@ pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
 
 /// Draws the logo's shape in two flat colours, for the empty conversation's
 /// faint watermark: `packaging/icons/ruangin-small.svg`, a rounded tile with
-/// a doorway and its knob.
+/// four rounded squares inside.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32, disc: Color32, glyph: Color32) {
     let painter = ui.painter();
-    let unit = diameter / 124.0;
+    let unit = diameter / 128.0;
     let tile = egui::Rect::from_center_size(center, Vec2::splat(diameter));
-    painter.rect_filled(tile, CornerRadius::same((30.0 * unit).round() as u8), disc);
+    painter.rect_filled(tile, CornerRadius::same((28.0 * unit).round() as u8), disc);
     // The SVG's coordinates, 0 to 128 with the tile's centre at 64.
     let at = |x: f32, y: f32| center + Vec2::new((x - 64.0) * unit, (y - 64.0) * unit);
-    let stroke = Stroke::new(10.0 * unit, glyph);
-    // The doorway: up the left jamb, over a half-circle arch, down the right.
-    let mut door = vec![at(44.0, 104.0), at(44.0, 48.0)];
-    for step in 1..=16 {
-        let angle = std::f32::consts::PI * (1.0 - step as f32 / 16.0);
-        door.push(at(64.0 + 20.0 * angle.cos(), 48.0 - 20.0 * angle.sin()));
+    let inner_size = Vec2::splat(31.0 * unit);
+    let inner_radius = CornerRadius::same((6.5 * unit).round() as u8);
+    for (cx, cy) in [(44.0, 44.0), (84.0, 44.0), (44.0, 84.0), (84.0, 84.0)] {
+        let rect = egui::Rect::from_center_size(at(cx, cy), inner_size);
+        painter.rect_filled(rect, inner_radius, glyph);
     }
-    door.push(at(84.0, 104.0));
-    painter.add(egui::Shape::line(door, stroke));
-    painter.line_segment([at(34.0, 104.0), at(94.0, 104.0)], stroke);
-    for end in [
-        at(34.0, 104.0),
-        at(94.0, 104.0),
-        at(44.0, 104.0),
-        at(84.0, 104.0),
-    ] {
-        painter.circle_filled(end, stroke.width / 2.0, glyph);
-    }
-    painter.circle_filled(at(72.0, 78.0), 5.5 * unit, glyph);
 }
 
 /// A button's label on one line. egui lays right-to-left text out in logical

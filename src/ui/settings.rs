@@ -1924,7 +1924,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
             theme::text(
                 ui,
-                format!("Ruangin {}", env!("CARGO_PKG_VERSION")),
+                format!("Ruangin Lite {}", env!("CARGO_PKG_VERSION")),
                 theme::semibold(16.0),
                 palette.text,
             );

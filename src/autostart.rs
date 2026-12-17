@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use fastframe_autostart::{Autostart, Start, State};
 
 fn autostart() -> Autostart {
-    Autostart::new("ruangin", "Ruangin")
+    Autostart::new("ruangin-lite", "Ruangin Lite")
 }
 
 /// What a finished read or change found.

@@ -21,7 +21,7 @@ use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
 /// repository, names and publisher key are all Ruangin's. The matching private
 /// key signs `checksums.txt` in the release workflow (packaging/UPDATE_SIGNING.md).
 pub const CONFIG: UpdateConfig = UpdateConfig {
-    legacy_names: &[],
+    legacy_names: &["ruangin"],
     macos: MacConfig {
         bundle_ids: &[],
         executable_names: &[],
@@ -31,8 +31,8 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
     additional_publisher_keys: &[],
     ..UpdateConfig::new(
         "hermadha/ruangin-releases",
-        "Ruangin",
-        "ruangin",
+        "Ruangin Lite",
+        "ruangin-lite",
         env!("CARGO_PKG_VERSION"),
     )
 };
@@ -54,7 +54,7 @@ mod tests {
     fn update_config_is_valid() {
         CONFIG.validate().unwrap();
         assert_eq!(CONFIG.current_version, env!("CARGO_PKG_VERSION"));
-        assert_eq!(CONFIG.slug, "ruangin");
+        assert_eq!(CONFIG.slug, "ruangin-lite");
         assert_eq!(CONFIG.repository, "hermadha/ruangin-releases");
     }
 

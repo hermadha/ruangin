@@ -17,15 +17,15 @@ use std::time::{Duration, Instant};
 /// Stable wire identity shared with FastsApp so upgrades surface a running
 /// older copy before migrating its session files. On the wire every request
 /// and reply starts with `ruangin:`.
-const NAME: &str = "ruangin";
-const PREFIX: &str = "ruangin:";
-/// What Ruangin answers a request it takes: `ruangin:ok` on the wire.
+const NAME: &str = "ruangin-lite";
+const PREFIX: &str = "ruangin-lite:";
+/// What Ruangin Lite answers a request it takes: `ruangin-lite:ok` on the wire.
 const OK: &str = "ok";
 
 /// Fixed port of copies that predate the lock. They never take it. Not
-/// ZapFast's 47119, so a ZapFast running beside Ruangin is never mistaken for
-/// an older Ruangin.
-const LEGACY_PORT: u16 = 47_219;
+/// ZapFast's 47119 or Ruangin's 47219, so a copy running beside Ruangin Lite
+/// is never mistaken for it.
+const LEGACY_PORT: u16 = 47_220;
 /// Longest request accepted on the legacy port.
 const LEGACY_REQUEST_LIMIT: usize = 256;
 /// Time a client gets to send its whole request on the legacy port.
@@ -557,15 +557,15 @@ mod tests {
         ));
 
         // A launch of an older version.
-        assert_eq!(raw_request(&dir, "ruangin:show", None), "ruangin:ok\n");
+        assert_eq!(raw_request(&dir, "ruangin-lite:show", None), "ruangin-lite:ok\n");
         assert_eq!(
-            raw_request(&dir, "ruangin:frobnicate", None),
-            "ruangin!declined\n",
+            raw_request(&dir, "ruangin-lite:frobnicate", None),
+            "ruangin-lite!declined\n",
             "which an older copy reads as no answer"
         );
         #[cfg(not(unix))]
         assert_eq!(
-            raw_request(&dir, "ruangin:show", Some(&"0".repeat(64))),
+            raw_request(&dir, "ruangin-lite:show", Some(&"0".repeat(64))),
             "",
             "a wrong token is refused"
         );

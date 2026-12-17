@@ -398,7 +398,7 @@ impl<T: std::io::Read + std::io::Seek + Send + Sync> ReadSeek for T {}
 /// ("Type a message").
 pub fn locked_lines(locale: crate::i18n::Locale) -> (String, String) {
     (
-        "Ruangin".to_owned(),
+        "Ruangin Lite".to_owned(),
         // Translators: the body of a notification that hides who wrote and
         // what: a message has arrived.
         crate::i18n::pgettext(locale, "notification", "New message").into_owned(),
@@ -437,7 +437,7 @@ fn notification_app_id() -> &'static str {
     if cfg!(target_os = "macos") {
         MACOS_BUNDLE_ID
     } else {
-        "id.ruangin.app"
+        "id.ruangin.lite"
     }
 }
 
@@ -607,7 +607,7 @@ mod tests {
             .collect();
         assert_eq!(shortcuts.len(), 2);
         for shortcut in shortcuts {
-            assert!(shortcut.contains("AppUserModelID: \"id.ruangin.app\""));
+            assert!(shortcut.contains("AppUserModelID: \"id.ruangin.lite\""));
         }
     }
 

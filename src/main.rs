@@ -8,7 +8,7 @@ use clap::Parser;
 
 /// A fast, native WhatsApp client.
 #[derive(Debug, Parser)]
-#[command(name = "ruangin", version, about)]
+#[command(name = "ruangin-lite", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Control>,
@@ -336,8 +336,8 @@ fn run() -> eframe::Result<()> {
     // The name and icon volume mixers show for every sound Ruangin plays or records; set before
     // anything opens or lists a device.
     let _ = fastframe_audio::set_app_info(fastframe_audio::AppInfo {
-        name: "Ruangin".into(),
-        icon: Some("ruangin".into()),
+        name: "Ruangin Lite".into(),
+        icon: Some("ruangin-lite".into()),
     });
     let settings = settings::Settings::load(&dirs.settings_file());
     // The drawn title bar (Windows and Linux): GNOME's button layout and
@@ -468,7 +468,7 @@ fn run() -> eframe::Result<()> {
                 )
             });
             eframe::run_native(
-                "Ruangin",
+                "Ruangin Lite",
                 native_options(demo_persistence.clone(), geometry, transparent),
                 Box::new(move |cc| {
                     let mut app = lease.take(&cc.egui_ctx);
@@ -528,14 +528,14 @@ fn is_graphics_failure(error: &eframe::Error) -> bool {
 #[cfg(any(windows, test))]
 fn startup_failure_text(graphics: bool, details: &str, log: &std::path::Path) -> String {
     let summary = if graphics {
-        "Ruangin could not start because the graphics driver does not offer \
-         OpenGL 2.1 or newer, which Ruangin needs to draw its window.\n\n\
+        "Ruangin Lite could not start because the graphics driver does not offer \
+         OpenGL 2.1 or newer, which Ruangin Lite needs to draw its window.\n\n\
          Install the current driver from the maker of the graphics chip \
          (Intel, AMD or NVIDIA). The Microsoft Basic Display Adapter, some \
          virtual machines and some remote desktop sessions offer no usable \
          OpenGL."
     } else {
-        "Ruangin could not start."
+        "Ruangin Lite could not start."
     };
     format!(
         "{summary}\n\nDetails: {details}\n\nThe log may say more: {}",
@@ -558,7 +558,7 @@ fn startup_failure_dialog(error: &eframe::Error) {
         &paths::AppDirs::discover().log_file(),
     );
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, caption) = (wide(&text), wide("Ruangin"));
+    let (text, caption) = (wide(&text), wide("Ruangin Lite"));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     unsafe {
         MessageBoxW(
@@ -614,11 +614,11 @@ fn native_options(
     let default_size = demo_size_arg().unwrap_or([1180.0, 780.0]);
     let demo = demo_persistence.is_some();
     let viewport = egui::ViewportBuilder::default()
-        .with_title(if demo { "Ruangin Demo" } else { "Ruangin" })
+        .with_title(if demo { "Ruangin Lite Demo" } else { "Ruangin Lite" })
         .with_app_id(if demo {
-            "ruangin-demo".to_owned()
+            "ruangin-lite-demo".to_owned()
         } else {
-            fastframe_desktop::desktop_entry("ruangin")
+            fastframe_desktop::desktop_entry("ruangin-lite")
         });
     // The remembered size and position, from the settings, over the default
     // size. Demo runs keep their fixed screenshot size.
@@ -1105,7 +1105,7 @@ mod startup_failure_tests {
             "The directory is not writable",
             std::path::Path::new("zapfast.log"),
         );
-        assert!(text.starts_with("Ruangin could not start."));
+        assert!(text.starts_with("Ruangin Lite could not start."));
         assert!(!text.contains("OpenGL"));
         assert!(text.contains("The directory is not writable"));
     }

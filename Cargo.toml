@@ -2,11 +2,11 @@
 # The crate keeps ZapFast's name so merges from upstream stay simple; the app,
 # its executable and everything a user sees are Ruangin.
 name = "zapfast"
-version = "1.4.1"
+version = "1.5.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-description = "Ruangin: a native WhatsApp client for Windows, built on ZapFast (Rust and egui)"
+description = "Ruangin Lite: a lightweight native WhatsApp chat client for Windows, built on ZapFast (Rust and egui)"
 homepage = "https://github.com/hermadha/ruangin-releases"
 repository = "https://github.com/hermadha/ruangin"
 keywords = ["whatsapp", "chat", "egui", "messaging"]
@@ -17,7 +17,7 @@ name = "zapfast"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ruangin"
+name = "ruangin-lite"
 path = "src/main.rs"
 
 [dependencies]
@@ -81,8 +81,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # unverifiable companion message asks for a retry instead of being dropped
 # (#1870, #1880, #1883); ZapFast #1052. Back to crates.io once released. `voip` is the call stack:
 # signaling, the sans-IO media engine with MLOW and libopus codecs, and the
-# native UDP relay transport.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "719f29498124acaede51c555c8f1c7a1c423fb3d", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
+# native UDP relay transport. Includes unknown-member identity key bootstrap (#2234)
+# and 420/421 group ack recovery (#2243) to prevent 400 bad-request on group sends.
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "8d17998a49e08ffbc3d7ff24ba0df88819928572", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip", "ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "net", "io-util"] }
 # Queue between the call's audio streams and the engine.
 async-channel = "2.5"

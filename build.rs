@@ -25,8 +25,8 @@ fn main() {
         let mut resource = winresource::WindowsResource::new();
         resource
             .set_icon("packaging/windows/ruangin.ico")
-            .set("ProductName", "Ruangin")
-            .set("FileDescription", "Ruangin");
+            .set("ProductName", "Ruangin Lite")
+            .set("FileDescription", "Ruangin Lite");
         if let Err(error) = resource.compile() {
             println!("cargo:warning=Windows resources not embedded: {error}");
         }
