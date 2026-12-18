@@ -1,10 +1,10 @@
 'use strict';
 // Daftar aplikasi bawaan Ruangin (Reguler).
 //
-// WhatsApp menggunakan WhatsApp Web yang dioptimasi (pemblokiran telemetri, preconnect,
-// hibernasi & pemangkasan RAM), sedangkan Telegram menggunakan Telegram Desktop resmi
-// (sidecar) yang jendelanya ditempelkan ke dalam jendela Ruangin lewat Win32 SetParent.
-// bg: true = dijalankan otomatis saat Ruangin dibuka.
+// WhatsApp Web dan Telegram Web berjalan langsung di dalam mesin Chromium Ruangin dengan
+// optimasi kecepatan (pemblokiran telemetri, preconnect, pemangkasan CSS berat, hibernasi,
+// serta pembersihan RAM otomatis).
+// bg: true = dijalankan otomatis saat Ruangin dibuka; bg: false = lazy-start saat diklik.
 const CATALOG = [
   {
     type: 'whatsapp',
@@ -16,9 +16,8 @@ const CATALOG = [
   },
   {
     type: 'telegram',
-    native: 'telegram',
     name: 'Telegram',
-    url: '',
+    url: 'https://web.telegram.org/k/',
     color: '#2a8fc7',
     bg: false,
     cat: 'Pesan'

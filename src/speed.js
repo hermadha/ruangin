@@ -34,6 +34,11 @@ const WHATSAPP_PRECONNECT_ORIGINS = [
   'https://pps.whatsapp.net'
 ];
 
+/** Origin utama Telegram Web untuk preconnect soket saat sesi dimulai. */
+const TELEGRAM_PRECONNECT_ORIGINS = [
+  'https://web.telegram.org'
+];
+
 const BLOCKED_HOSTS_RE = /(^|\.)(crashlogs\.whatsapp\.net|dit\.whatsapp\.net|pixel\.facebook\.com|connect\.facebook\.net|google-analytics\.com|googletagmanager\.com|doubleclick\.net|sentry\.io)$/i;
 
 /** CSS ringan untuk WhatsApp Web: matikan efek blur mahal saat GPU nonaktif dan pangkas delay transisi. */
@@ -58,9 +63,22 @@ function isWhatsAppUrl(rawUrl) {
   return !!u && u.hostname.toLowerCase() === 'web.whatsapp.com';
 }
 
+/** True jika URL mengarah ke Telegram Web. */
+function isTelegramUrl(rawUrl) {
+  const u = parseSafeUrl(rawUrl);
+  return !!u && u.hostname.toLowerCase() === 'web.telegram.org';
+}
+
+/** Daftar origin preconnect untuk aplikasi pesan yang didukung. */
+function preconnectOriginsFor(rawUrl) {
+  if (isWhatsAppUrl(rawUrl)) return WHATSAPP_PRECONNECT_ORIGINS;
+  if (isTelegramUrl(rawUrl)) return TELEGRAM_PRECONNECT_ORIGINS;
+  return [];
+}
+
 /**
  * True hanya untuk permintaan telemetri/analitik/crash-log non-esensial.
- * Semua endpoint inti WhatsApp Web, CDN, media, dan WebSocket tetap diizinkan.
+ * Semua endpoint inti WhatsApp Web, Telegram Web, CDN, media, dan WebSocket tetap diizinkan.
  */
 function shouldBlockRequest(rawUrl) {
   const u = parseSafeUrl(rawUrl);
@@ -73,7 +91,7 @@ function shouldBlockRequest(rawUrl) {
 
 /** Kembalikan CSS optimasi untuk URL yang cocok, atau string kosong. */
 function speedCssFor(rawUrl) {
-  return isWhatsAppUrl(rawUrl) ? WHATSAPP_SPEED_CSS : '';
+  return isWhatsAppUrl(rawUrl) || isTelegramUrl(rawUrl) ? WHATSAPP_SPEED_CSS : '';
 }
 
 /** Hapus token Electron/<ver> dan <appName>/<ver> dari User-Agent. */
@@ -105,8 +123,11 @@ function cleanupTempFiles(userDataDir) {
 module.exports = {
   CHROMIUM_SWITCHES,
   WHATSAPP_PRECONNECT_ORIGINS,
+  TELEGRAM_PRECONNECT_ORIGINS,
   WHATSAPP_SPEED_CSS,
   isWhatsAppUrl,
+  isTelegramUrl,
+  preconnectOriginsFor,
   shouldBlockRequest,
   speedCssFor,
   cleanUserAgent,

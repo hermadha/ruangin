@@ -7,7 +7,10 @@ const path = require('node:path');
 const {
   CHROMIUM_SWITCHES,
   WHATSAPP_PRECONNECT_ORIGINS,
+  TELEGRAM_PRECONNECT_ORIGINS,
   isWhatsAppUrl,
+  isTelegramUrl,
+  preconnectOriginsFor,
   shouldBlockRequest,
   speedCssFor,
   cleanUserAgent,
@@ -31,15 +34,22 @@ test('shouldBlockRequest memblokir telemetri/analitik dan mengizinkan endpoint i
   assert.equal(shouldBlockRequest('https://media-cgk1-2.cdn.whatsapp.net/v/blob'), false);
   assert.equal(shouldBlockRequest('https://graph.facebook.com/v19.0/me'), false);
   assert.equal(shouldBlockRequest('https://telegram.org/'), false);
+  assert.equal(shouldBlockRequest('https://venus.web.telegram.org/apiws'), false);
   assert.equal(shouldBlockRequest('bukan-url'), false);
   assert.equal(shouldBlockRequest(null), false);
 });
 
-test('isWhatsAppUrl dan speedCssFor hanya aktif untuk web.whatsapp.com', () => {
+test('isWhatsAppUrl, isTelegramUrl, preconnectOriginsFor, dan speedCssFor aktif untuk WhatsApp/Telegram Web', () => {
   assert.equal(isWhatsAppUrl('https://web.whatsapp.com/'), true);
   assert.equal(isWhatsAppUrl('https://example.com/'), false);
+  assert.equal(isTelegramUrl('https://web.telegram.org/k/'), true);
+  assert.equal(isTelegramUrl('https://example.com/'), false);
+  assert.deepEqual(preconnectOriginsFor('https://web.whatsapp.com/'), WHATSAPP_PRECONNECT_ORIGINS);
+  assert.deepEqual(preconnectOriginsFor('https://web.telegram.org/k/'), TELEGRAM_PRECONNECT_ORIGINS);
+  assert.deepEqual(preconnectOriginsFor('https://example.com/'), []);
   assert.ok(speedCssFor('https://web.whatsapp.com/').includes('backdrop-filter: none'));
-  assert.equal(speedCssFor('https://web.telegram.org/'), '');
+  assert.ok(speedCssFor('https://web.telegram.org/k/').includes('backdrop-filter: none'));
+  assert.equal(speedCssFor('https://example.com/'), '');
   assert.equal(speedCssFor(''), '');
 });
 

@@ -13,7 +13,7 @@ const { nativeForType, createRunner } = require('./native-apps');
 const { createNativeUpdater } = require('./native-update');
 const embed = require('./win-embed');
 const {
-  CHROMIUM_SWITCHES, WHATSAPP_PRECONNECT_ORIGINS, isWhatsAppUrl, shouldBlockRequest, speedCssFor, cleanUserAgent, cleanupTempFiles
+  CHROMIUM_SWITCHES, preconnectOriginsFor, shouldBlockRequest, speedCssFor, cleanUserAgent, cleanupTempFiles
 } = require('./speed');
 const I18N = require('./ui/i18n');
 
@@ -122,7 +122,7 @@ const sessionFor = (id) => session.fromPartition('persist:svc-' + id);
 // Aplikasi seperti ini tidak punya WebContentsView: Ruangin mengurus siklus hidupnya, lalu
 // menempelkan jendelanya ke area konten (Windows) atau membiarkannya sebagai jendela sendiri.
 let nativeRunner = null;
-const isNative = (svc) => !!(svc && nativeForType(svc.type));
+const isNative = (svc) => !!(svc && svc.native && nativeForType(svc.native));
 const embedded = new Map(); // id layanan -> HWND jendela anak yang sudah ditempel
 const embedTimers = new Map(); // id layanan -> timer percobaan penempelan
 const installing = new Set(); // id layanan yang exe-nya sedang diunduh
@@ -521,8 +521,8 @@ function setupSession(ses, svcUrl) {
   ses.webRequest.onBeforeRequest((details, cb) => {
     cb({ cancel: store.data.speedMode !== false && shouldBlockRequest(details.url) });
   });
-  if (store.data.speedMode !== false && isWhatsAppUrl(svcUrl) && typeof ses.preconnect === 'function') {
-    for (const origin of WHATSAPP_PRECONNECT_ORIGINS) {
+  if (store.data.speedMode !== false && typeof ses.preconnect === 'function') {
+    for (const origin of preconnectOriginsFor(svcUrl)) {
       try { ses.preconnect({ url: origin, numSockets: 2 }); } catch { /* abaikan */ }
     }
   }
@@ -1449,6 +1449,14 @@ function start() {
       delete sv.iconSrc;
       migrated = true;
     }
+    if (sv.type === 'telegram' && (sv.native || !sv.url)) {
+      delete sv.native;
+      sv.url = 'https://web.telegram.org/k/';
+      sv.color = '#2a8fc7';
+      sv.icon = bundledIconUrl('telegram');
+      sv.iconSrc = 'bundled';
+      migrated = true;
+    }
     if (sv.icon && !sv.icon.startsWith('data:') && !sv.icon.startsWith('../assets/logos/')) { sv.icon = null; delete sv.iconSrc; }
     const local = bundledIconUrl(sv.type);
     if (local && (sv.iconSrc !== 'bundled' || sv.icon !== local)) {
@@ -1502,7 +1510,7 @@ function start() {
       n.show();
     }
   });
-  nativeUpdater.start();
+  if (store.data.services.some(isNative)) nativeUpdater.start();
   Menu.setApplicationMenu(null);
   locked = !!store.data.lock;
 
