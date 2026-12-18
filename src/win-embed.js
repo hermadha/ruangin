@@ -18,13 +18,17 @@ const WS_THICKFRAME = 0x00040000;
 const WS_MINIMIZEBOX = 0x00020000;
 const WS_MAXIMIZEBOX = 0x00010000;
 const WS_SYSMENU = 0x00080000;
+const WS_CLIPCHILDREN = 0x02000000;
 const GWL_STYLE = -16;
+const GWL_EXSTYLE = -20;
+const WS_EX_APPWINDOW = 0x00040000;
 const SWP_NOSIZE = 0x0001;
 const SWP_NOMOVE = 0x0002;
 const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
 const SWP_SHOWWINDOW = 0x0040;
+const SWP_HIDEWINDOW = 0x0080;
 const SW_HIDE = 0;
 const SW_SHOWNA = 8;
 
@@ -32,6 +36,11 @@ const SW_SHOWNA = 8;
 function childStyle(style) {
   const strip = WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
   return ((style & ~strip) | WS_CHILD) >>> 0;
+}
+
+/** Hapus WS_EX_APPWINDOW agar jendela anak tidak muncul sebagai jendela taskbar sendiri. */
+function childExStyle(exStyle) {
+  return (exStyle & ~WS_EX_APPWINDOW) >>> 0;
 }
 
 function load() {
@@ -73,6 +82,7 @@ function load() {
     ShowWindow: user32.func('bool __stdcall ShowWindow(void* hWnd, int nCmdShow)'),
     GetWindowThreadProcessId: user32.func('unsigned long __stdcall GetWindowThreadProcessId(void* hWnd, _Out_ unsigned long* pid)'),
     GetWindowRect: user32.func('bool __stdcall GetWindowRect(void* hWnd, _Out_ int* rect)'),
+    GetClientRect: user32.func('bool __stdcall GetClientRect(void* hWnd, _Out_ int* rect)'),
     GetWindowTextW: user32.func('int __stdcall GetWindowTextW(void* hWnd, _Out_ uint16_t* buf, int max)'),
     GetForegroundWindow: user32.func('void* __stdcall GetForegroundWindow()'),
     IsChild: user32.func('bool __stdcall IsChild(void* hWndParent, void* hWnd)'),
@@ -98,7 +108,9 @@ function findByPid(pid) {
     const pidOut = [0];
     f.GetWindowThreadProcessId(hwnd, pidOut);
     if (pidOut[0] !== pid) return true;                 // lanjut ke jendela berikutnya
-    if (f.GetParent(hwnd)) return true;                 // bukan jendela puncak
+    // GetParent() mengembalikan owner window pada jendela Qt top-level, jadi cek WS_CHILD langsung.
+    const style = Number(f.GetWindowLongPtrW(hwnd, GWL_STYLE)) >>> 0;
+    if ((style & WS_CHILD) !== 0) return true;           // bukan jendela puncak
     if (!f.IsWindowVisible(hwnd)) return true;
     const rect = [0, 0, 0, 0];
     f.GetWindowRect(hwnd, rect);
@@ -126,17 +138,37 @@ function isWindow(hwnd) {
   try { return f.IsWindow(hwnd); } catch { return false; }
 }
 
+/** Ukuran area klien jendela dalam piksel fisik { w, h }, atau null. */
+function clientRect(hwnd) {
+  const f = load();
+  if (!f || !hwnd) return null;
+  try {
+    const rect = [0, 0, 0, 0];
+    if (!f.GetClientRect(hwnd, rect)) return null;
+    return { w: rect[2] - rect[0], h: rect[3] - rect[1] };
+  } catch {
+    return null;
+  }
+}
+
 /** Jadikan jendela anak dari `parent` dan tempatkan di kotak `rect` (piksel). */
-function attach(hwnd, parent, rect) {
+function attach(hwnd, parent, rect, { show = true } = {}) {
   const f = load();
   if (!f || !hwnd || !parent) return false;
   try {
-    const style = Number(f.GetWindowLongPtrW(hwnd, GWL_STYLE));
-    debug('attach', { hwnd: String(hwnd), parent: String(parent), style: style.toString(16), rect });
+    const parentStyle = Number(f.GetWindowLongPtrW(parent, GWL_STYLE)) >>> 0;
+    if ((parentStyle & WS_CLIPCHILDREN) === 0) {
+      f.SetWindowLongPtrW(parent, GWL_STYLE, BigInt((parentStyle | WS_CLIPCHILDREN) >>> 0));
+    }
+    const style = Number(f.GetWindowLongPtrW(hwnd, GWL_STYLE)) >>> 0;
+    const exStyle = Number(f.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) >>> 0;
+    debug('attach', { hwnd: String(hwnd), parent: String(parent), style: style.toString(16), exStyle: exStyle.toString(16), rect, show });
     f.SetWindowLongPtrW(hwnd, GWL_STYLE, BigInt(childStyle(style)));
+    f.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, BigInt(childExStyle(exStyle)));
     const prev = f.SetParent(hwnd, parent);
     f.SetWindowPos(hwnd, null, rect.x, rect.y, rect.w, rect.h,
-      SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+      SWP_NOACTIVATE | SWP_FRAMECHANGED | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    if (!show) f.ShowWindow(hwnd, SW_HIDE);
     debug('attached, previous parent', String(prev));
     return true;
   } catch (err) {
@@ -150,8 +182,10 @@ function place(hwnd, rect, { show = true } = {}) {
   const f = load();
   if (!f || !hwnd) return false;
   try {
-    f.SetWindowPos(hwnd, null, rect.x, rect.y, rect.w, rect.h,
-      SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : 0));
+    const flags = show
+      ? (SWP_NOACTIVATE | SWP_SHOWWINDOW)
+      : (SWP_NOZORDER | SWP_NOACTIVATE);
+    f.SetWindowPos(hwnd, null, rect.x, rect.y, rect.w, rect.h, flags);
     if (show) f.ShowWindow(hwnd, SW_SHOWNA);
     return true;
   } catch {
@@ -209,7 +243,7 @@ function processMemoryMb(pid) {
     if (!handle) return null;
     const c = { cb: f.memorySize };
     if (!f.GetProcessMemoryInfo(handle, c, f.memorySize)) return null;
-    return Number(c.PagefileUsage) / 1048576;
+    return Number(c.WorkingSetSize) / 1048576;
   } catch {
     return null;
   } finally {
@@ -242,6 +276,8 @@ function trimWorkingSet(pid) {
 module.exports = {
   available: () => !!load(),
   childStyle,
+  childExStyle,
+  clientRect,
   findByPid,
   isWindow,
   ownsForeground,

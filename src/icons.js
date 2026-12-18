@@ -8,6 +8,43 @@ const crypto = require('node:crypto');
 
 const OUT = 128; // ukuran akhir (px), ditampilkan lebih kecil di UI supaya tajam
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+const BUNDLED_DIR = path.join(__dirname, 'assets', 'logos');
+const bundledCache = new Map();
+const bundledUrlCache = new Map();
+
+/** Ambil logo bawaan (format PNG dalam base64 data URL) untuk tipe aplikasi yang dikenal, atau null. */
+function bundledIcon(type) {
+  const key = String(type || '').trim().toLowerCase();
+  if (!/^[a-z0-9-]+$/.test(key)) return null;
+  if (bundledCache.has(key)) return bundledCache.get(key);
+  let out = null;
+  try {
+    const file = path.join(BUNDLED_DIR, `${key}.png`);
+    if (fs.statSync(file).isFile()) {
+      out = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+    }
+  } catch {
+    out = null;
+  }
+  bundledCache.set(key, out);
+  return out;
+}
+
+/** Kembalikan path relatif aset logo bawaan untuk UI renderer tanpa mengkloning base64 lewat IPC. */
+function bundledIconUrl(type) {
+  const key = String(type || '').trim().toLowerCase();
+  if (!/^[a-z0-9-]+$/.test(key)) return null;
+  if (bundledUrlCache.has(key)) return bundledUrlCache.get(key);
+  let out = null;
+  try {
+    const file = path.join(BUNDLED_DIR, `${key}.png`);
+    if (fs.statSync(file).isFile()) out = `../assets/logos/${key}.png`;
+  } catch {
+    out = null;
+  }
+  bundledUrlCache.set(key, out);
+  return out;
+}
 
 // ---------- Piksel ----------
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -273,4 +310,4 @@ function createIconService({ net, nativeImage, cacheDir }) {
   return { forUrl, cached };
 }
 
-module.exports = { normalizeBitmap, extractIconLinks, createIconService, OUT };
+module.exports = { normalizeBitmap, extractIconLinks, createIconService, bundledIcon, bundledIconUrl, OUT };

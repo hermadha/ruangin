@@ -1,7 +1,7 @@
 {
   "name": "ruangin",
   "productName": "Ruangin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "WhatsApp Web (dioptimasi) dan Telegram Desktop resmi dalam satu jendela ringan.",
   "main": "src/main.js",
   "author": "Mas Aufar",

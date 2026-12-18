@@ -4,13 +4,18 @@
  * Modul ini murni (tanpa dependensi Electron) sehingga mudah diuji unit.
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 /** Switch Chromium yang diterapkan sebelum app.whenReady(). */
 const CHROMIUM_SWITCHES = [
-  ['disable-features', 'SpareRendererForSitePerProcess,BackForwardCache,AudioServiceOutOfProcess'],
+  ['disable-features', 'SpareRendererForSitePerProcess,BackForwardCache,AudioServiceOutOfProcess,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,CalculateNativeWinOcclusion'],
   ['enable-features', 'NetworkServiceInProcess2'],
-  ['js-flags', '--optimize-for-size'],
+  ['js-flags', '--optimize-for-size --max-old-space-size=384'],
   ['v8-cache-options', 'code'],
   ['disk-cache-size', '104857600'],
+  ['aggressive-cache-discard'],
+  ['renderer-process-limit', '3'],
   ['enable-quic'],
   ['disable-background-networking'],
   ['disable-component-update'],
@@ -25,7 +30,8 @@ const CHROMIUM_SWITCHES = [
 const WHATSAPP_PRECONNECT_ORIGINS = [
   'https://web.whatsapp.com',
   'https://static.whatsapp.net',
-  'https://mmg.whatsapp.net'
+  'https://mmg.whatsapp.net',
+  'https://pps.whatsapp.net'
 ];
 
 const BLOCKED_HOSTS_RE = /(^|\.)(crashlogs\.whatsapp\.net|dit\.whatsapp\.net|pixel\.facebook\.com|connect\.facebook\.net|google-analytics\.com|googletagmanager\.com|doubleclick\.net|sentry\.io)$/i;
@@ -80,6 +86,22 @@ function cleanUserAgent(ua, appName) {
   return out.trim();
 }
 
+/** Bersihkan berkas `.tmp` yatim di folder cache Chromium agar tidak menumpuk. */
+function cleanupTempFiles(userDataDir) {
+  if (!userDataDir) return 0;
+  let removed = 0;
+  for (const sub of ['Network', 'Session Storage']) {
+    const dir = path.join(userDataDir, sub);
+    let entries;
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    for (const file of entries) {
+      if (!file.endsWith('.tmp')) continue;
+      try { fs.unlinkSync(path.join(dir, file)); removed += 1; } catch { /* sedang dipakai */ }
+    }
+  }
+  return removed;
+}
+
 module.exports = {
   CHROMIUM_SWITCHES,
   WHATSAPP_PRECONNECT_ORIGINS,
@@ -87,5 +109,6 @@ module.exports = {
   isWhatsAppUrl,
   shouldBlockRequest,
   speedCssFor,
-  cleanUserAgent
+  cleanUserAgent,
+  cleanupTempFiles
 };

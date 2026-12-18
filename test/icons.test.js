@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeBitmap, extractIconLinks } = require('../src/icons');
+const { normalizeBitmap, extractIconLinks, bundledIcon, bundledIconUrl } = require('../src/icons');
 
 // bitmap BGRA sederhana
 function make(w, h, fn) {
@@ -59,4 +59,20 @@ test('extractIconLinks membaca rel icon dan menjadikannya absolut', () => {
   assert.deepEqual(extractIconLinks(html, 'https://situs.id/app/'), [
     'https://situs.id/f.png', 'https://situs.id/app/img/t.png', 'https://cdn.x/y.ico?a=1&b=2'
   ]);
+});
+
+test('bundledIcon memuat logo bawaan WhatsApp dan Telegram sebagai data URL PNG', () => {
+  const wa = bundledIcon('whatsapp');
+  const tg = bundledIcon('telegram');
+  assert.ok(wa && wa.startsWith('data:image/png;base64,'));
+  assert.ok(tg && tg.startsWith('data:image/png;base64,'));
+  assert.equal(bundledIcon('nonexistent'), null);
+  assert.equal(bundledIcon('../evil'), null);
+});
+
+test('bundledIconUrl mengembalikan path aset relatif untuk logo bawaan', () => {
+  assert.equal(bundledIconUrl('whatsapp'), '../assets/logos/whatsapp.png');
+  assert.equal(bundledIconUrl('telegram'), '../assets/logos/telegram.png');
+  assert.equal(bundledIconUrl('nonexistent'), null);
+  assert.equal(bundledIconUrl('../evil'), null);
 });

@@ -1,13 +1,17 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const {
   CHROMIUM_SWITCHES,
   WHATSAPP_PRECONNECT_ORIGINS,
   isWhatsAppUrl,
   shouldBlockRequest,
   speedCssFor,
-  cleanUserAgent
+  cleanUserAgent,
+  cleanupTempFiles
 } = require('../src/speed');
 
 test('shouldBlockRequest memblokir telemetri/analitik dan mengizinkan endpoint inti WhatsApp/Telegram', () => {
@@ -49,9 +53,29 @@ test('cleanUserAgent menghapus token Electron dan Ruangin', () => {
 
 test('CHROMIUM_SWITCHES dan WHATSAPP_PRECONNECT_ORIGINS berisi konfigurasi optimasi inti', () => {
   const flags = new Map(CHROMIUM_SWITCHES);
-  assert.equal(flags.get('js-flags'), '--optimize-for-size');
+  assert.ok(flags.get('js-flags').includes('--optimize-for-size'));
+  assert.ok(flags.get('js-flags').includes('--max-old-space-size=384'));
   assert.equal(flags.get('v8-cache-options'), 'code');
   assert.equal(flags.get('disk-cache-size'), '104857600');
+  assert.equal(flags.get('renderer-process-limit'), '3');
+  assert.ok(flags.has('aggressive-cache-discard'));
   assert.ok(flags.has('enable-quic'));
   assert.ok(WHATSAPP_PRECONNECT_ORIGINS.includes('https://web.whatsapp.com'));
+  assert.ok(WHATSAPP_PRECONNECT_ORIGINS.includes('https://pps.whatsapp.net'));
+});
+
+test('cleanupTempFiles menghapus berkas .tmp di Network dan Session Storage', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruangin-tmpclean-'));
+  const netDir = path.join(root, 'Network');
+  const ssDir = path.join(root, 'Session Storage');
+  fs.mkdirSync(netDir, { recursive: true });
+  fs.mkdirSync(ssDir, { recursive: true });
+  fs.writeFileSync(path.join(netDir, 'a.tmp'), 'x');
+  fs.writeFileSync(path.join(netDir, 'Cookies'), 'keep');
+  fs.writeFileSync(path.join(ssDir, 'b.tmp'), 'y');
+  assert.equal(cleanupTempFiles(root), 2);
+  assert.equal(fs.existsSync(path.join(netDir, 'a.tmp')), false);
+  assert.equal(fs.existsSync(path.join(netDir, 'Cookies')), true);
+  assert.equal(fs.existsSync(path.join(ssDir, 'b.tmp')), false);
+  fs.rmSync(root, { recursive: true, force: true });
 });

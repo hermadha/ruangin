@@ -7,13 +7,13 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { CATALOG } = require('./catalog');
 const { parseBadge, normalizeUrl, hashPin, verifyPin, colorFromName } = require('./util');
-const { createIconService } = require('./icons');
+const { createIconService, bundledIconUrl } = require('./icons');
 const { createUpdater, loadFeed } = require('./updater');
 const { nativeForType, createRunner } = require('./native-apps');
 const { createNativeUpdater } = require('./native-update');
 const embed = require('./win-embed');
 const {
-  CHROMIUM_SWITCHES, WHATSAPP_PRECONNECT_ORIGINS, isWhatsAppUrl, shouldBlockRequest, speedCssFor, cleanUserAgent
+  CHROMIUM_SWITCHES, WHATSAPP_PRECONNECT_ORIGINS, isWhatsAppUrl, shouldBlockRequest, speedCssFor, cleanUserAgent, cleanupTempFiles
 } = require('./speed');
 const I18N = require('./ui/i18n');
 
@@ -59,7 +59,8 @@ const DEFAULTS = {
   gpuChosen: false,     // true setelah pengguna sendiri mengubah pilihan GPU
   lock: null,
   bounds: null,
-  seeded: false         // true setelah aplikasi bawaan (WhatsApp Web + Telegram) ditambahkan
+  seeded: false,        // true setelah aplikasi bawaan (WhatsApp Web + Telegram) ditambahkan
+  telegramLazyMigrated: false
 };
 
 // ---------- Penyimpanan ----------
@@ -126,6 +127,7 @@ const embedded = new Map(); // id layanan -> HWND jendela anak yang sudah ditemp
 const embedTimers = new Map(); // id layanan -> timer percobaan penempelan
 const installing = new Set(); // id layanan yang exe-nya sedang diunduh
 const installTries = new Map(); // id layanan -> berapa kali unduhan otomatis dicoba
+const trimTimers = new Map(); // id layanan -> timer pemangkasan RAM saat berpindah tab
 const nativeDebug = (...args) => { if (process.env.RUANGIN_DEBUG_NATIVE) console.error('[native]', ...args); };
 
 function nativeRt(id, patch) {
@@ -145,9 +147,20 @@ function nativeRt(id, patch) {
 function contentRectPixels() {
   const [w, h] = win.getContentSize();
   const scale = screen.getDisplayMatching(win.getBounds()).scaleFactor || 1;
+  const x = Math.round(SIDEBAR_W * scale);
+  const y = Math.round(TOPBAR_H * scale);
+  const cr = embed.clientRect(parentHwnd());
+  if (cr && cr.w > 0 && cr.h > 0) {
+    return {
+      x,
+      y,
+      w: Math.max(0, cr.w - x),
+      h: Math.max(0, cr.h - y)
+    };
+  }
   return {
-    x: Math.round(SIDEBAR_W * scale),
-    y: Math.round(TOPBAR_H * scale),
+    x,
+    y,
     w: Math.max(0, Math.round((w - SIDEBAR_W) * scale)),
     h: Math.max(0, Math.round((h - TOPBAR_H) * scale))
   };
@@ -170,15 +183,24 @@ function tryEmbed(id, attempt = 0) {
   const pid = nativeRunner?.pid(id);
   const hwnd = pid ? embed.findByPid(pid) : null;
   const parent = hwnd && parentHwnd();
-  nativeDebug('coba tempel', { id, attempt, pid, hwnd: hwnd ? String(hwnd) : null, parent: parent ? String(parent) : null });
-  if (hwnd && parent && embed.attach(hwnd, parent, contentRectPixels())) {
+  const show = id === store.data.activeService && !overlayOpen && !locked && win.isVisible() && !win.isMinimized();
+  nativeDebug('coba tempel', { id, attempt, pid, hwnd: hwnd ? String(hwnd) : null, parent: parent ? String(parent) : null, show });
+  if (hwnd && parent && embed.attach(hwnd, parent, contentRectPixels(), { show })) {
+    clearTimeout(embedTimers.get(id));
+    embedTimers.delete(id);
     embedded.set(id, hwnd);
     syncViews();
+    syncNativeFocusWatch();
     return;
   }
-  if (attempt >= 35) { nativeDebug('menyerah menempel', id); return; }
+  if (attempt >= 80) {
+    clearTimeout(embedTimers.get(id));
+    embedTimers.delete(id);
+    nativeDebug('menyerah menempel', id);
+    return;
+  }
   clearTimeout(embedTimers.get(id));
-  embedTimers.set(id, setTimeout(() => tryEmbed(id, attempt + 1), attempt < 20 ? 150 : 400));
+  embedTimers.set(id, setTimeout(() => tryEmbed(id, attempt + 1), attempt < 20 ? 150 : 350));
 }
 
 function detachEmbedded(id) {
@@ -188,6 +210,7 @@ function detachEmbedded(id) {
   if (hwnd) {
     if (embed.isWindow(hwnd)) embed.detach(hwnd);
     embedded.delete(id);
+    syncNativeFocusWatch();
   }
 }
 
@@ -254,30 +277,56 @@ function watchNativeFocus() {
   setNativeShortcuts(nativeFocused());
 }
 
+/** Aktifkan polling fokus hanya saat ada jendela native tertempel dan Ruangin terlihat. */
+function syncNativeFocusWatch() {
+  const active = embedded.size > 0 && !windowHidden();
+  if (active) {
+    if (!nativeShortcutTimer) nativeShortcutTimer = setInterval(watchNativeFocus, 400);
+  } else {
+    if (nativeShortcutTimer) {
+      clearInterval(nativeShortcutTimer);
+      nativeShortcutTimer = null;
+    }
+    setNativeShortcuts(false);
+  }
+}
+
 // ---------- Jalankan / unduh aplikasi native ----------
 /** Unduh berkas lewat Electron net (mengikuti proxy sistem) ke `dest`, dengan progres 0..1. */
-function downloadFile(url, dest, onProgress) {
-  return new Promise((resolve, reject) => {
-    const tmp = dest + '.part';
-    const out = fs.createWriteStream(tmp);
-    const req = net.request({ method: 'GET', url, redirect: 'follow' });
-    req.on('response', (res) => {
-      if (res.statusCode !== 200) { out.destroy(); return reject(new Error('HTTP ' + res.statusCode)); }
-      const total = Number(res.headers['content-length'] || 0);
-      let got = 0;
-      res.on('data', (chunk) => {
-        got += chunk.length;
-        if (total) onProgress?.(got / total);
-      });
-      res.pipe(out);
-      out.on('finish', () => out.close(() => {
-        try { fs.renameSync(tmp, dest); resolve(); } catch (err) { reject(err); }
-      }));
-      out.on('error', reject);
+async function downloadFile(url, dest, onProgress) {
+  const tmp = dest + '.part';
+  let out = null;
+  try {
+    const res = await net.fetch(url, { redirect: 'follow', headers: { 'user-agent': 'ruangin' } });
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length') || 0);
+    let got = 0;
+    out = fs.createWriteStream(tmp);
+    const streamErr = new Promise((_, reject) => out.once('error', reject));
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      got += buf.length;
+      if (total) onProgress?.(got / total);
+      if (!out.write(buf)) {
+        await Promise.race([
+          new Promise((resolve) => out.once('drain', resolve)),
+          streamErr
+        ]);
+      }
+    }
+    await new Promise((resolve, reject) => {
+      out.once('error', reject);
+      out.end(resolve);
     });
-    req.on('error', (err) => { out.destroy(); reject(err); });
-    req.end();
-  });
+    fs.renameSync(tmp, dest);
+  } catch (err) {
+    if (out) { try { out.destroy(); } catch { /* abaikan */ } }
+    try { fs.unlinkSync(tmp); } catch { /* sudah hilang */ }
+    throw err;
+  }
 }
 
 /** Baca berkas teks kecil (checksums.txt) lewat Electron net. */
@@ -328,6 +377,7 @@ async function installNative(id) {
     await nativeRunner.install(svc.type, {
       download: downloadFile,
       getText: fetchText,
+      getJson: fetchJson,
       onProgress: (p) => {
         const cur = rt.get(id);
         const pct = Math.max(0, Math.min(1, p || 0));
@@ -338,6 +388,7 @@ async function installNative(id) {
         pushState();
       }
     });
+    installTries.delete(id);
     nativeRt(id, { installing: false, progress: 1, missing: false });
     return startNative(id);
   } catch (err) {
@@ -349,16 +400,28 @@ async function installNative(id) {
   }
 }
 
-/** Jalankan aplikasi native; bila sudah berjalan, jendelanya dimunculkan (single instance bawaan ZapFast). */
-function startNative(id) {
+/** Jalankan aplikasi native; bila sudah berjalan dan tertempel, cukup sinkronkan posisinya. */
+function startNative(id, { manual = false } = {}) {
   const svc = svcById(id);
   if (!svc || !nativeRunner) return false;
+  if (manual) installTries.delete(id);
   try {
     // Pembaruan yang tertunda dipasang dulu: saat aplikasi belum berjalan exe-nya bisa
-    // ditukar, jadi versi baru ZapFast terpakai tanpa memasang ulang Ruangin.
+    // ditukar, jadi versi baru terpakai tanpa memasang ulang Ruangin.
     nativeUpdater?.applyIfIdle(svc.type);
-    if (nativeRunner.isRunning(id)) nativeRunner.surface(svc.type);
-    else nativeRunner.start(id, svc.type);
+    if (nativeRunner.isRunning(id)) {
+      const curHwnd = embedded.get(id);
+      if (curHwnd && embed.isWindow(curHwnd)) {
+        nativeRt(id, { running: true, missing: false, error: null, title: svc.name });
+        syncViews();
+        pushState();
+        return true;
+      }
+      if (!embedTimers.has(id)) nativeRunner.surface(svc.type);
+    } else {
+      nativeRunner.start(id, svc.type);
+    }
+    lastSeen.set(id, Date.now());
     nativeRt(id, { running: true, missing: false, error: null, title: svc.name });
   } catch (err) {
     // Exe belum ada: unduh dulu dari rilis resmi, lalu jalankan.
@@ -366,7 +429,7 @@ function startNative(id) {
     pushState();
     // Unduh otomatis, tetapi jangan berulang tanpa henti bila pemasangan tetap gagal.
     const tries = installTries.get(id) || 0;
-    if (err?.message === 'missing' && tries < 2) {
+    if (err?.message === 'missing' && (manual || tries < 2)) {
       installTries.set(id, tries + 1);
       installNative(id);
     }
@@ -378,6 +441,8 @@ function startNative(id) {
 }
 
 function stopNative(id) {
+  clearTimeout(trimTimers.get(id));
+  trimTimers.delete(id);
   detachEmbedded(id);
   const stopped = nativeRunner ? nativeRunner.stop(id) : false;
   rt.delete(id);
@@ -497,12 +562,19 @@ function setIcon(id, dataUrl, src) {
 /** Cari logo dari ikon umum situs tanpa menunggu halaman terbuka. */
 function fillIcon(id) {
   const s = svcById(id);
-  if (!s || s.icon) return;
+  if (!s) return;
+  const local = bundledIconUrl(s.type);
+  if (local) {
+    if (s.icon !== local || s.iconSrc !== 'bundled') setIcon(id, local, 'bundled');
+    return;
+  }
+  if (s.icon) return;
   iconSvc.forUrl(s.url, [], pinnedFor(s.url)).then((d) => { if (d && !svcById(id)?.icon) setIcon(id, d, pinnedFor(s.url).length ? 'page' : 'site'); }).catch(() => {});
 }
 
 function prefetchCatalog() {
-  const queue = [...CATALOG];
+  const queue = CATALOG.filter((c) => !c.native && !bundledIconUrl(c.type));
+  if (!queue.length) { catalogDone = true; return Promise.resolve(); }
   const worker = async () => { for (let c; (c = queue.shift());) await iconSvc.forUrl(c.url, [], c.iconHints || []).catch(() => null); };
   return Promise.all([worker(), worker(), worker(), worker()]).then(() => { catalogDone = true; });
 }
@@ -566,7 +638,7 @@ function ensureView(id) {
   wc.on('page-favicon-updated', (_e, favicons) => {
     // Ikon yang diumumkan halaman yang sedang berjalan adalah sumber paling tepat; dipakai sekali per aplikasi.
     const s = svcById(id);
-    if (!s || s.iconSrc === 'page' || faviconBusy.has(id)) return;
+    if (!s || s.iconSrc === 'page' || s.iconSrc === 'bundled' || faviconBusy.has(id)) return;
     const list = (favicons || []).filter((u) => /^(https?:\/\/|data:image\/)/i.test(u) && u.length < 20000);
     if (!list.length) return;
     faviconBusy.add(id);
@@ -677,7 +749,11 @@ function sweepIdle() {
   if (!min || !win || win.isDestroyed()) return;
   const now = Date.now();
   const limit = min * 60e3;
-  for (const id of [...views.keys()]) {
+  const runningNativeIds = nativeRunner
+    ? store.data.services.filter((s) => isNative(s) && nativeRunner.isRunning(s.id)).map((s) => s.id)
+    : [];
+  const candidates = new Set([...views.keys(), ...runningNativeIds]);
+  for (const id of candidates) {
     const svc = svcById(id);
     if (!svc || svc.keepAlive !== false || isBusy(id)) continue;
     let since;
@@ -709,12 +785,45 @@ async function trimMemory(wc) {
   }
 }
 
+/** Jadwalkan pemangkasan RAM beberapa detik setelah pengguna meninggalkan sebuah tab. */
+function scheduleTrim(id, delayMs = 20_000) {
+  clearTimeout(trimTimers.get(id));
+  const timer = setTimeout(async () => {
+    trimTimers.delete(id);
+    if (!win || win.isDestroyed() || id === store.data.activeService) return;
+    const svc = svcById(id);
+    if (!svc) return;
+    const v = views.get(id);
+    if (v && !v.webContents.isDestroyed() && !isBusy(id)) {
+      await trimMemory(v.webContents);
+      const pid = v.webContents.getOSProcessId();
+      if (pid) embed.trimWorkingSet(pid);
+    } else if (isNative(svc) && nativeRunner?.isRunning(id)) {
+      const pid = nativeRunner.pid(id);
+      if (pid) embed.trimWorkingSet(pid);
+    }
+  }, delayMs);
+  timer.unref?.();
+  trimTimers.set(id, timer);
+}
+
 /** Rapikan RAM aplikasi di latar; saat jendela disembunyikan, termasuk aplikasi aktif, aplikasi native, dan antarmuka. */
 async function trimBackground() {
   if (!win || win.isDestroyed()) return;
   const hidden = windowHidden();
+  const busyPids = new Set();
   for (const [id, v] of views) {
-    if ((hidden || id !== store.data.activeService) && !isBusy(id)) await trimMemory(v.webContents);
+    if (v.webContents.isDestroyed()) continue;
+    if (isBusy(id)) {
+      const pid = v.webContents.getOSProcessId();
+      if (pid) busyPids.add(pid);
+      continue;
+    }
+    if (hidden || id !== store.data.activeService) {
+      await trimMemory(v.webContents);
+      const pid = v.webContents.getOSProcessId();
+      if (pid) embed.trimWorkingSet(pid);
+    }
   }
   if (nativeRunner) {
     for (const s of store.data.services) {
@@ -725,19 +834,28 @@ async function trimBackground() {
       }
     }
   }
-  if (hidden) await trimMemory(win.webContents);
+  if (hidden) {
+    await trimMemory(win.webContents);
+    for (const m of app.getAppMetrics()) {
+      if (m.pid && !busyPids.has(m.pid)) embed.trimWorkingSet(m.pid);
+    }
+  }
 }
 
 /** Bangunkan aplikasi aktif jika ia sempat ditidurkan saat jendela disembunyikan. */
 function wakeActive() {
   hiddenSince = 0;
   const id = store.data.activeService;
-  if (id && svcById(id) && !views.has(id)) ensureView(id);
+  const svc = id ? svcById(id) : null;
+  if (svc && !views.has(id) && !(isNative(svc) && nativeRunner?.isRunning(id))) ensureView(id);
   syncViews();
+  syncNativeFocusWatch();
   pushState();
 }
 
 function destroyView(id) {
+  clearTimeout(trimTimers.get(id));
+  trimTimers.delete(id);
   const v = views.get(id);
   if (v) {
     try { win?.contentView.removeChildView(v); } catch { /* sudah terlepas */ }
@@ -773,8 +891,13 @@ function activate(id) {
   const svc = svcById(id);
   if (!svc) return;
   endUsage();
+  clearTimeout(trimTimers.get(id));
+  trimTimers.delete(id);
   const prev = store.data.activeService;
-  if (prev && prev !== id) lastSeen.set(prev, Date.now());
+  if (prev && prev !== id) {
+    lastSeen.set(prev, Date.now());
+    scheduleTrim(prev, 20_000);
+  }
   store.data.activeService = id;
   ensureView(id);
   syncViews();
@@ -942,6 +1065,7 @@ function createWindow() {
     endUsage();
     hiddenSince = Date.now();
     placeEmbedded();
+    syncNativeFocusWatch();
     const at = hiddenSince;
     setTimeout(() => { if (hiddenSince === at && windowHidden()) trimBackground(); }, 30e3);
   };
@@ -980,16 +1104,18 @@ function registerIpc() {
   handle('state:get', () => snapshot());
   handle('catalog:get', async () => {
     if (!catalogDone) await Promise.race([catalogReady, new Promise((r) => setTimeout(r, 8000))]);
-    return CATALOG.map((c) => ({ ...c, icon: iconSvc.cached(c.url) }));
+    return CATALOG.map((c) => ({ ...c, icon: bundledIconUrl(c.type) || iconSvc.cached(c.url) }));
   });
 
   handle('svc:add', ({ type, name, url, keepAlive }) => {
     const entry = CATALOG.find((c) => c.type === type);
+    const local = entry ? bundledIconUrl(entry.type) : null;
     if (entry && entry.native) {
       const svc = {
         id: newId(), type, native: type,
         name: cleanName(name, entry.name),
-        url: '', icon: null, color: entry.color || colorFromName(entry.name),
+        url: '', icon: local, ...(local ? { iconSrc: 'bundled' } : {}),
+        color: entry.color || colorFromName(entry.name),
         muted: false, keepAlive: keepAlive == null ? !!entry.bg : !!keepAlive, zoom: 1, css: ''
       };
       store.data.services.push(svc);
@@ -1001,7 +1127,7 @@ function registerIpc() {
     const svc = {
       id: newId(), type: entry ? type : 'custom',
       name: cleanName(name, entry?.name || new URL(finalUrl).hostname),
-      url: finalUrl, icon: iconSvc.cached(finalUrl),
+      url: finalUrl, icon: local || iconSvc.cached(finalUrl), ...(local ? { iconSrc: 'bundled' } : {}),
       color: entry?.color || colorFromName(name || finalUrl),
       // Hanya aplikasi pesan/email yang selalu aktif secara bawaan; sisanya boleh ditidurkan agar RAM lega.
       muted: false, keepAlive: keepAlive == null ? !!entry?.bg : !!keepAlive, zoom: 1, css: ''
@@ -1055,7 +1181,11 @@ function registerIpc() {
   });
   handle('svc:sleepAll', () => {
     let n = 0;
-    for (const id of [...views.keys()]) {
+    const runningNativeIds = nativeRunner
+      ? store.data.services.filter((s) => isNative(s) && nativeRunner.isRunning(s.id)).map((s) => s.id)
+      : [];
+    const candidates = new Set([...views.keys(), ...runningNativeIds]);
+    for (const id of candidates) {
       const svc = svcById(id);
       if (id === store.data.activeService || !svc || svc.keepAlive !== false || isBusy(id)) continue;
       if (hibernate(id)) n += 1;
@@ -1138,8 +1268,7 @@ function registerIpc() {
   handle('svc:nav', (dir) => navActive(dir));
 
   // ----- Aplikasi native -----
-  // Klik ikon saat aplikasi sudah berjalan cukup memunculkan jendelanya (single instance ZapFast).
-  handle('native:focus', (id) => startNative(id));
+  handle('native:focus', (id) => startNative(id, { manual: true }));
   handle('native:info', () => {
     const out = {};
     for (const s of store.data.services) {
@@ -1155,6 +1284,16 @@ function registerIpc() {
   handle('svc:clear', async (id) => {
     const svc = svcById(id);
     if (!svc) return;
+    if (isNative(svc)) {
+      stopNative(id);
+      const workDir = nativeRunner?.workDirFor(svc.type);
+      if (workDir) {
+        await new Promise((r) => setTimeout(r, 400));
+        try { fs.rmSync(workDir, { recursive: true, force: true }); } catch { /* dipakai proses */ }
+      }
+      if (store.data.activeService === id) startNative(id);
+      return;
+    }
     const ses = sessionFor(id);
     await ses.clearStorageData().catch(() => {});
     await ses.clearCache().catch(() => {});
@@ -1258,6 +1397,7 @@ function registerIpc() {
 // ---------- Mulai ----------
 function start() {
   app.setAppUserModelId('com.ruangin.app');
+  cleanupTempFiles(app.getPath('userData'));
   store = new Store(path.join(app.getPath('userData'), 'config.json'), DEFAULTS);
   hist = new Store(path.join(app.getPath('userData'), 'history.json'), { entries: {} });
   // Riwayat versi lama menyimpan salinan logo di setiap entri; buang supaya file dan RAM kembali kecil.
@@ -1309,8 +1449,23 @@ function start() {
       delete sv.iconSrc;
       migrated = true;
     }
-    if (sv.icon && !sv.icon.startsWith('data:')) { sv.icon = null; delete sv.iconSrc; }
-    if (!sv.icon && sv.url) sv.icon = iconSvc.cached(sv.url);
+    if (sv.icon && !sv.icon.startsWith('data:') && !sv.icon.startsWith('../assets/logos/')) { sv.icon = null; delete sv.iconSrc; }
+    const local = bundledIconUrl(sv.type);
+    if (local && (sv.iconSrc !== 'bundled' || sv.icon !== local)) {
+      sv.icon = local;
+      sv.iconSrc = 'bundled';
+      migrated = true;
+    } else if (!sv.icon && sv.url) {
+      sv.icon = iconSvc.cached(sv.url);
+    }
+    if (!store.data.telegramLazyMigrated && sv.type === 'telegram' && sv.keepAlive !== false) {
+      sv.keepAlive = false;
+      migrated = true;
+    }
+  }
+  if (!store.data.telegramLazyMigrated) {
+    store.data.telegramLazyMigrated = true;
+    migrated = true;
   }
   if (migrated) store.save();
   catalogReady = prefetchCatalog();
@@ -1354,12 +1509,14 @@ function start() {
   // Instalasi baru langsung berisi dua aplikasi bawaan: WhatsApp Web (dioptimasi) dan Telegram Desktop resmi.
   if (!store.data.services.length && !store.data.seeded) {
     for (const entry of CATALOG) {
+      const local = bundledIconUrl(entry.type);
       const svc = {
         id: newId(),
         type: entry.type,
         name: entry.name,
         url: entry.native ? '' : entry.url,
-        icon: entry.native ? null : iconSvc.cached(entry.url),
+        icon: local || (entry.native ? null : iconSvc.cached(entry.url)),
+        ...(local ? { iconSrc: 'bundled' } : {}),
         color: entry.color,
         muted: false,
         keepAlive: !!entry.bg,
@@ -1381,7 +1538,6 @@ function start() {
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
     screen.on(ev, () => syncViews());
   }
-  nativeShortcutTimer = setInterval(watchNativeFocus, 400);
 
   try {
     if (fs.existsSync(ICON_PATH)) {
@@ -1410,7 +1566,7 @@ function start() {
     for (const sv of store.data.services) fillIcon(sv.id);
   });
   setInterval(sweepIdle, 60e3);
-  setInterval(trimBackground, 10 * 60e3);
+  setInterval(trimBackground, 5 * 60e3);
 }
 
 if (!app.requestSingleInstanceLock()) {

@@ -20,7 +20,7 @@ const CATALOG = [
     name: 'Telegram',
     url: '',
     color: '#2a8fc7',
-    bg: true,
+    bg: false,
     cat: 'Pesan'
   }
 ];

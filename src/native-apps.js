@@ -31,7 +31,8 @@ const NATIVE_APPS = {
       repo: 'telegramdesktop/tdesktop',
       api: 'https://api.github.com/repos/telegramdesktop/tdesktop/releases/latest',
       asset: 'tportable-x64.{version}.zip',
-      assetPattern: '^(?:tportable-x64\\.|td-portable-win-x64-).*\\.zip$'
+      assetPattern: '^(?:tportable-x64\\.|td-portable-win-x64-).*\\.zip$',
+      fallbackUrl: 'https://telegram.org/dl/desktop/win64_portable'
     }
   }
 };
@@ -50,9 +51,11 @@ function candidates(def, opts = {}) {
   const rel = def.exeRel || def.exe;
   if (process.env.RUANGIN_NATIVE_EXE) list.push(process.env.RUANGIN_NATIVE_EXE);
   if (opts.exePath) list.push(opts.exePath);
-  if (opts.nativeRoot) list.push(path.join(opts.nativeRoot, def.dir, rel));
-  if (opts.resourcesPath) list.push(path.join(opts.resourcesPath, 'native', def.dir, rel));
-  if (opts.rootDir) list.push(path.join(opts.rootDir, 'vendor', def.dir, rel));
+  for (const base of [opts.nativeRoot, opts.resourcesPath ? path.join(opts.resourcesPath, 'native') : null, opts.rootDir ? path.join(opts.rootDir, 'vendor') : null]) {
+    if (!base) continue;
+    list.push(path.join(base, def.dir, rel));
+    if (def.exeRel && def.exeRel !== def.exe) list.push(path.join(base, def.dir, def.exe));
+  }
   return list;
 }
 
@@ -150,7 +153,11 @@ function installedVersion(def, dir) {
 
 /** Apakah exe aplikasi ini sudah ada di folder terpasang. */
 function hasExe(def, dir) {
-  try { return fs.statSync(path.join(dir, def.exeRel || def.exe)).isFile(); } catch { return false; }
+  for (const rel of [def.exeRel || def.exe, def.exe]) {
+    if (!rel) continue;
+    try { if (fs.statSync(path.join(dir, rel)).isFile()) return true; } catch { /* coba berikutnya */ }
+  }
+  return false;
 }
 
 /** Baris "<sha256>  <nama berkas>" dari checksums.txt -> hash untuk berkas itu (atau null). */
@@ -215,7 +222,25 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
   /** Argumen peluncuran; {dir} diganti folder aplikasi (mis. -workdir Telegram). */
   function argsFor(def) {
     const dir = installDirFor(def);
-    return (def.args || []).map((a) => String(a).replace('{dir}', dir));
+    return (def.args || []).map((a) => {
+      const val = String(a);
+      return val.includes('{dir}') ? path.normalize(val.replace('{dir}', dir)) : val;
+    });
+  }
+
+  function ensureWorkDir(def) {
+    const dir = installDirFor(def);
+    for (const a of def.args || []) {
+      const val = String(a);
+      if (val.includes('{dir}')) {
+        try { fs.mkdirSync(path.normalize(val.replace('{dir}', dir)), { recursive: true }); } catch { /* abaikan */ }
+      }
+    }
+  }
+
+  function workDirFor(type) {
+    const def = nativeForType(type);
+    return def ? path.join(installDirFor(def), 'data') : null;
   }
 
   function exeFor(type) {
@@ -238,7 +263,9 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
     if (!def) throw new Error('missing');
     const exe = resolveExe(def, opts);
     if (!exe) throw new Error('missing');
+    ensureWorkDir(def);
     const child = spawn(exe, argsFor(def), {
+      cwd: path.dirname(exe),
       detached: true,          // tidak ikut mati saat jendela utama Ruangin ditutup ke tray
       stdio: 'ignore',
       windowsHide: false
@@ -257,7 +284,7 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
 
   /**
    * Minta instance yang sudah berjalan memunculkan jendelanya: cukup jalankan exe sekali lagi,
-   * karena aplikasi native (ZapFast) memakai kunci single-instance dan meneruskan permintaan
+   * karena aplikasi native memakai kunci single-instance dan meneruskan permintaan
    * "show" ke proses yang memegang kunci. Proses kedua keluar sendiri, jadi tidak dilacak.
    */
   function surface(type) {
@@ -265,8 +292,9 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
     if (!def) return false;
     const exe = resolveExe(def, opts);
     if (!exe) return false;
+    ensureWorkDir(def);
     try {
-      const child = spawn(exe, argsFor(def), { detached: true, stdio: 'ignore', windowsHide: false });
+      const child = spawn(exe, argsFor(def), { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false });
       child.unref();
       return true;
     } catch {
@@ -302,18 +330,39 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
    */
   async function install(type, tools = {}, options = {}) {
     const def = nativeForType(type);
-    const release = options.release || (def && def.release);
+    let release = options.release || (def && def.release);
     if (!def || !release) throw new Error('noRelease');
     if (!opts.nativeRoot && !options.dir) throw new Error('noNativeRoot');
     const dir = options.dir || installDirFor(def);
-    const { download, getText } = tools;
+    const { download, getText, getJson } = tools;
     if (typeof download !== 'function') throw new Error('noDownload');
     const report = tools.onProgress || onProgress;
+    if (!options.release && release.api && typeof getJson === 'function') {
+      try {
+        const latest = latestFromApi(await getJson(release.api), def);
+        if (latest) release = latest;
+      } catch { /* gunakan versi bawaan katalog bila API gagal */ }
+    }
     const source = { release };
 
     fs.mkdirSync(dir, { recursive: true });
     const zipPath = path.join(dir, release.zip);
-    await download(releaseUrl(source, release.zip), zipPath, (p) => report?.(p));
+    const primaryUrl = releaseUrl(source, release.zip);
+    try {
+      await download(primaryUrl, zipPath, (p) => report?.(p));
+    } catch (err) {
+      try { fs.unlinkSync(zipPath); } catch { /* sudah hilang */ }
+      if (release.fallbackUrl) {
+        try {
+          await download(release.fallbackUrl, zipPath, (p) => report?.(p));
+        } catch (fallbackErr) {
+          try { fs.unlinkSync(zipPath); } catch { /* sudah hilang */ }
+          throw fallbackErr;
+        }
+      } else {
+        throw err;
+      }
+    }
 
     // Checksum resmi memastikan berkas yang diunduh utuh dan memang dari rilis itu.
     if (typeof getText === 'function' && release.checksums) {
@@ -361,7 +410,7 @@ function createRunner({ rootDir, resourcesPath, nativeRoot, onExit, onProgress }
     return target;
   }
 
-  return { exeFor, isRunning, pid, start, surface, stop, stopAll, install, count: () => procs.size };
+  return { exeFor, workDirFor, isRunning, pid, start, surface, stop, stopAll, install, count: () => procs.size };
 }
 
 module.exports = {

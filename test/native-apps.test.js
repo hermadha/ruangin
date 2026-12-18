@@ -117,3 +117,50 @@ test('runner melacak proses yang dijalankan dan berhenti', async () => {
     else process.env.RUANGIN_NATIVE_EXE = prev;
   }
 });
+
+test('install memakai rilis terbaru dari getJson dan fallbackUrl bila unduhan utama gagal', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruangin-fallback-'));
+  const runner = createRunner({ nativeRoot: root });
+  const tried = [];
+  const target = await runner.install('telegram', {
+    getJson: async () => ({
+      tag_name: 'v7.8.0',
+      assets: [{
+        name: 'td-portable-win-x64-7.8.0.zip',
+        browser_download_url: 'https://github.com/telegramdesktop/tdesktop/releases/download/v7.8.0/td-portable-win-x64-7.8.0.zip'
+      }]
+    }),
+    download: async (url, dest) => {
+      tried.push(url);
+      if (tried.length === 1) throw new Error('HTTP 404');
+      fs.writeFileSync(dest, 'zip-fallback');
+    },
+    extract: async (_zip, dir) => {
+      const sub = path.join(dir, 'Telegram');
+      fs.mkdirSync(sub, { recursive: true });
+      fs.writeFileSync(path.join(sub, 'Telegram.exe'), 'tg-fb');
+      return true;
+    }
+  });
+  assert.equal(target, path.join(root, 'telegram', 'Telegram', 'Telegram.exe'));
+  assert.equal(tried[0], 'https://github.com/telegramdesktop/tdesktop/releases/download/v7.8.0/td-portable-win-x64-7.8.0.zip');
+  assert.equal(tried[1], 'https://telegram.org/dl/desktop/win64_portable');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('start membuat folder data workdir sebelum menjalankan aplikasi native', async () => {
+  const prev = process.env.RUANGIN_NATIVE_EXE;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruangin-workdir-'));
+  process.env.RUANGIN_NATIVE_EXE = process.execPath;
+  const runner = createRunner({ nativeRoot: root });
+  try {
+    runner.start('tg', 'telegram');
+    assert.equal(fs.existsSync(path.join(root, 'telegram', 'data')), true);
+    assert.equal(runner.workDirFor('telegram'), path.join(root, 'telegram', 'data'));
+    for (let i = 0; i < 100 && runner.isRunning('tg'); i += 1) await new Promise((r) => setTimeout(r, 50));
+  } finally {
+    if (prev === undefined) delete process.env.RUANGIN_NATIVE_EXE;
+    else process.env.RUANGIN_NATIVE_EXE = prev;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

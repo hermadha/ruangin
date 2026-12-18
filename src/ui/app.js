@@ -535,24 +535,16 @@
   }
 
   // ---------- Mode fokus ----------
+  let focusTimer = null;
   function notify(title, body) {
     try { new Notification(title, { body, silent: false }); } catch { toast(body); }
   }
-  function startFocus() {
-    focus = { mode: 'work', endsAt: Date.now() + 25 * 60e3, prevDnd: S.config.dnd };
-    api.invoke('dnd:set', true);
-    toast(t('focus.started'));
-    render();
-  }
-  function stopFocus() {
-    if (!focus) return;
-    const prev = focus.prevDnd;
-    focus = null;
-    api.invoke('dnd:set', prev);
-    render();
-  }
-  setInterval(() => {
-    if (!focus) return;
+  function tickFocus() {
+    if (!focus) {
+      clearInterval(focusTimer);
+      focusTimer = null;
+      return;
+    }
     const left = focus.endsAt - Date.now();
     if (left > 0) {
       const el = document.getElementById('focus-time');
@@ -565,10 +557,29 @@
       notify(t('focus.doneTitle'), t('focus.doneBody'));
     } else {
       focus = null;
+      clearInterval(focusTimer);
+      focusTimer = null;
       notify(t('focus.breakTitle'), t('focus.breakBody'));
     }
     render();
-  }, 1000);
+  }
+  function startFocus() {
+    focus = { mode: 'work', endsAt: Date.now() + 25 * 60e3, prevDnd: S.config.dnd };
+    clearInterval(focusTimer);
+    focusTimer = setInterval(tickFocus, 1000);
+    api.invoke('dnd:set', true);
+    toast(t('focus.started'));
+    render();
+  }
+  function stopFocus() {
+    clearInterval(focusTimer);
+    focusTimer = null;
+    if (!focus) return;
+    const prev = focus.prevDnd;
+    focus = null;
+    api.invoke('dnd:set', prev);
+    render();
+  }
 
   // ---------- Render utama ----------
   function applyTheme() {
@@ -631,7 +642,7 @@
             onclick: () => api.invoke('native:focus', svc.id)
           }, icon('external'), installing ? t('common.loading') : missing ? t('native.download') : t('native.open')),
           running ? h('button', { class: 'btn', onclick: () => api.invoke('svc:sleep', svc.id) }, icon('moon'), t('perf.sleep')) : null),
-        missing ? h('p', { class: 'muted' }, ar.error ? t('native.errInstall') : t('native.missingHint')) : null,
+        missing ? h('p', { class: 'muted' }, ar.error && ar.error !== 'missing' ? `${t('native.errInstall')} (${ar.error})` : t('native.missingHint')) : null,
         running ? h('p', { class: 'muted' }, t('native.windowHint', { name: svc.name })) : null));
   }
 
